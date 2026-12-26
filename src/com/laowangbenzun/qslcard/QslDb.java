@@ -15,6 +15,7 @@ import java.util.Map;
 public class QslDb extends SQLiteOpenHelper {
 
     private static QslDb inst;
+    private final Context appCtx;
 
     public static synchronized QslDb get(Context c) {
         if (inst == null) inst = new QslDb(c.getApplicationContext());
@@ -23,6 +24,7 @@ public class QslDb extends SQLiteOpenHelper {
 
     private QslDb(Context c) {
         super(c, "qsl.db", null, 7);
+        appCtx = c.getApplicationContext();
     }
 
     @Override
@@ -204,7 +206,44 @@ public class QslDb extends SQLiteOpenHelper {
     }
 
     public int delete(long id) {
-        return getWritableDatabase().delete("cards", "id = ?", new String[]{String.valueOf(id)});
+        QslCard c = get(id);
+        int n = getWritableDatabase().delete("cards", "id = ?", new String[]{String.valueOf(id)});
+        if (n > 0 && c != null) {
+            deletePhotoIfUnreferenced(c.frontPath);
+            deletePhotoIfUnreferenced(c.backPath);
+        }
+        return n;
+    }
+
+    /** 是否仍有任何卡片记录引用这张照片。 */
+    public boolean isPhotoReferenced(String path) {
+        if (path == null || path.isEmpty()) return false;
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT 1 FROM cards WHERE front = ? OR back = ? LIMIT 1",
+                new String[]{path, path});
+        try {
+            return c.moveToFirst();
+        } finally {
+            c.close();
+        }
+    }
+
+    /** 只清理位于应用 cards 目录内、且没有任何卡片记录引用的照片文件。 */
+    public void deletePhotoIfUnreferenced(String path) {
+        if (path == null || path.isEmpty() || isPhotoReferenced(path)) return;
+        try {
+            File dir = cardPhotoDir();
+            File f = new File(path).getCanonicalFile();
+            String base = dir.getCanonicalPath() + File.separator;
+            if (f.getPath().startsWith(base)) {
+                f.delete();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private File cardPhotoDir() {
+        return new File(appCtx.getFilesDir(), "cards");
     }
 
     /** 寄出超过 days 天仍未回卡的去卡数量。 */
@@ -248,62 +287,76 @@ public class QslDb extends SQLiteOpenHelper {
         return out;
     }
 
-    /** 合并呼号相同的去卡：保留最早一条，回卡状态取并集，删掉多余行和照片。返回合并条数。 */
+    /** 合并呼号相同的去卡：保留最早一条，回卡状态取并集，删掉多余行和无人引用的照片。返回合并条数。 */
     public int dedupeOutgoing() {
-        List<QslCard> all = all();
-        Map<String, QslCard> keep = new LinkedHashMap<String, QslCard>();
-        List<QslCard> dups = new ArrayList<QslCard>();
-        List<QslCard> changed = new ArrayList<QslCard>();
-        for (int i = 0; i < all.size(); i++) {
-            QslCard k = all.get(i);
-            if (k.type != 1) continue;
-            String key = k.callsign.toUpperCase(java.util.Locale.US);
-            QslCard first = keep.get(key);
-            if (first == null) {
-                keep.put(key, k);
-            } else {
-                if (k.done) first.done = true;
-                if (k.done || k.sent) first.sent = true;
-                if ((first.frontPath == null || first.frontPath.isEmpty())
-                        && k.frontPath != null && !k.frontPath.isEmpty()) {
-                    first.frontPath = k.frontPath;
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            List<QslCard> all = all();
+            Map<String, QslCard> keep = new LinkedHashMap<String, QslCard>();
+            List<QslCard> dups = new ArrayList<QslCard>();
+            List<QslCard> changed = new ArrayList<QslCard>();
+            for (int i = 0; i < all.size(); i++) {
+                QslCard k = all.get(i);
+                if (k.type != 1) continue;
+                String key = k.callsign.toUpperCase(java.util.Locale.US);
+                QslCard first = keep.get(key);
+                if (first == null) {
+                    keep.put(key, k);
+                } else {
+                    if (k.done) first.done = true;
+                    if (k.done || k.sent) first.sent = true;
+                    if ((first.frontPath == null || first.frontPath.isEmpty())
+                            && k.frontPath != null && !k.frontPath.isEmpty()) {
+                        first.frontPath = k.frontPath;
+                    }
+                    if ((first.backPath == null || first.backPath.isEmpty())
+                            && k.backPath != null && !k.backPath.isEmpty()) {
+                        first.backPath = k.backPath;
+                    }
+                    if (!changed.contains(first)) changed.add(first);
+                    dups.add(k);
                 }
-                if ((first.backPath == null || first.backPath.isEmpty())
-                        && k.backPath != null && !k.backPath.isEmpty()) {
-                    first.backPath = k.backPath;
-                }
-                if (!changed.contains(first)) changed.add(first);
-                dups.add(k);
+            }
+            List<String> removedPhotos = new ArrayList<String>();
+            for (int i = 0; i < dups.size(); i++) {
+                QslCard d = dups.get(i);
+                if (d.frontPath != null && !d.frontPath.isEmpty()) removedPhotos.add(d.frontPath);
+                if (d.backPath != null && !d.backPath.isEmpty()) removedPhotos.add(d.backPath);
+                db.delete("cards", "id = ?", new String[]{String.valueOf(d.id)});
+            }
+            for (int i = 0; i < changed.size(); i++) {
+                ContentValues v = values(changed.get(i));
+                v.put("updated", changed.get(i).updated);
+                db.update("cards", v, "id = ?",
+                        new String[]{String.valueOf(changed.get(i).id)});
+            }
+            db.setTransactionSuccessful();
+            // 事务提交后再按“是否仍被其他记录引用”清理照片，绝不误删共享照片
+            for (int i = 0; i < removedPhotos.size(); i++) {
+                deletePhotoIfUnreferenced(removedPhotos.get(i));
+            }
+            return dups.size();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    /**
+     * 覆盖导入：清空表后按原 id 写回。必须在单事务内完成，任一行失败抛异常并整体回滚。
+     * 注意：SQLiteDatabase.insert() 失败只返回 -1 不抛异常，这里必须用 insertOrThrow。
+     */
+    public void restoreAll(List<QslCard> cards) {
+        if (cards == null || cards.isEmpty()) {
+            throw new IllegalArgumentException("备份里没有卡片记录");
+        }
+        java.util.HashSet<Long> ids = new java.util.HashSet<Long>();
+        for (int i = 0; i < cards.size(); i++) {
+            Long id = Long.valueOf(cards.get(i).id);
+            if (!ids.add(id)) {
+                throw new IllegalArgumentException("备份中存在重复的记录 ID: " + id);
             }
         }
-        java.util.HashSet<String> keepFiles = new java.util.HashSet<String>();
-        for (int i = 0; i < changed.size(); i++) {
-            QslCard k = changed.get(i);
-            if (k.frontPath != null) keepFiles.add(k.frontPath);
-            if (k.backPath != null) keepFiles.add(k.backPath);
-        }
-        for (int i = 0; i < dups.size(); i++) {
-            QslCard d = dups.get(i);
-            delete(d.id);
-            if (d.frontPath != null && !keepFiles.contains(d.frontPath)) deletePhoto(d.frontPath);
-            if (d.backPath != null && !keepFiles.contains(d.backPath)) deletePhoto(d.backPath);
-        }
-        for (int i = 0; i < changed.size(); i++) update(changed.get(i));
-        return dups.size();
-    }
-
-    private void deletePhoto(String path) {
-        if (path == null || path.isEmpty()) return;
-        try {
-            File f = new File(path);
-            if (f.exists()) f.delete();
-        } catch (Throwable ignored) {
-        }
-    }
-
-
-    /** 覆盖导入：清空表后按原 id 写回。 */
-    public void restoreAll(List<QslCard> cards) {
         SQLiteDatabase d = getWritableDatabase();
         d.beginTransaction();
         try {
@@ -314,7 +367,8 @@ public class QslDb extends SQLiteOpenHelper {
                 v.put("id", k.id);
                 v.put("created", k.created);
                 v.put("updated", k.updated);
-                d.insert("cards", null, v);
+                long r = d.insertOrThrow("cards", null, v);
+                if (r <= 0) throw new IllegalStateException("第 " + (i + 1) + " 条记录写入失败");
             }
             d.setTransactionSuccessful();
         } finally {
