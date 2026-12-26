@@ -1310,7 +1310,7 @@ public class MainActivity extends Activity {
                 Path t = new Path();
                 t.moveTo(cx - r * 1.05f, cy + r * 0.4f);
                 t.lineTo(cx - r * 0.6f, cy + r * 1.05f);
-                t.lineTo(cx + r * 1.05f, cy + r * 1.05f);
+                t.lineTo(cx + r * 0.6f, cy + r * 1.05f);
                 t.lineTo(cx + r * 1.05f, cy + r * 0.4f);
                 cv.drawPath(t, p);
                 cv.drawLine(cx, cy - r * 1.2f, cx, cy + r * 0.15f, p);
