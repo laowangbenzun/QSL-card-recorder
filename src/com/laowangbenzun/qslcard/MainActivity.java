@@ -50,6 +50,7 @@ public class MainActivity extends Activity {
     private Palette p;
     public static final int REQ_IMPORT = 9101;
     public static final int REQ_EXPORT = 9102;
+    public static final int REQ_EXPORT_SAFETY = 9103;
     private QslDb db;
     private SettingsPanel panel;
     private ThumbLoader thumbs;
@@ -669,6 +670,10 @@ public class MainActivity extends Activity {
                 && data != null && data.getData() != null && panel != null) {
             panel.exportTo(data.getData());
         }
+        if (requestCode == REQ_EXPORT_SAFETY && resultCode == RESULT_OK
+                && data != null && data.getData() != null && panel != null) {
+            panel.exportSafetyTo(data.getData());
+        }
     }
 
     @Override
@@ -730,8 +735,6 @@ public class MainActivity extends Activity {
                 .setPositiveButton("删除", new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int w) {
                         db.delete(c.id);
-                        if (c.frontPath != null) new File(c.frontPath).delete();
-                        if (c.backPath != null) new File(c.backPath).delete();
                         saveScroll();
                         reload(memFirst[currentType], memTop[currentType]);
                     }
@@ -936,8 +939,6 @@ public class MainActivity extends Activity {
                             QslCard c = db.get(id.longValue());
                             if (c == null) continue;
                             if (db.delete(c.id) > 0) n++;
-                            if (c.frontPath != null) new File(c.frontPath).delete();
-                            if (c.backPath != null) new File(c.backPath).delete();
                         }
                         Toast.makeText(MainActivity.this, "已删除 " + n + " 张", Toast.LENGTH_SHORT).show();
                         exitSelect();
@@ -1309,7 +1310,7 @@ public class MainActivity extends Activity {
                 Path t = new Path();
                 t.moveTo(cx - r * 1.05f, cy + r * 0.4f);
                 t.lineTo(cx - r * 0.6f, cy + r * 1.05f);
-                t.lineTo(cx + r * 0.6f, cy + r * 1.05f);
+                t.lineTo(cx + r * 1.05f, cy + r * 1.05f);
                 t.lineTo(cx + r * 1.05f, cy + r * 0.4f);
                 cv.drawPath(t, p);
                 cv.drawLine(cx, cy - r * 1.2f, cx, cy + r * 0.15f, p);
