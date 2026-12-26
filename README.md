@@ -24,7 +24,7 @@
 
 ### 安装
 
-从 [Releases](../../releases) 下载最新的 `QSL卡片记录-x.y.apk` 安装。
+从 [Releases](../../releases) 下载最新的安装包（以 Releases 页面列出的实际 APK 文件名为准；本地源码构建产物为 `build/QSL卡片记录-<版本号>.apk`）。
 
 - 系统要求：Android 7.0（API 24）及以上
 - 首次启动需要同意用户协议；之后可在「设置 → 其他 → 撤回同意用户协议」撤回
@@ -92,17 +92,22 @@ flowchart TD
 - 长按卡片或点「多选」进入批量模式：批量删除、批量改类别、批量改回卡状态
 
 ### 备份与恢复
-
 「设置 → 数据 → 导出备份」生成一个 zip，位置自己选；「导入备份」覆盖式恢复，导入前会二次确认。
 
-> 导入会先解压校验，确认是可用的备份后才替换现有数据。即便如此，也建议先导出当前备份再导入。
+导入按以下顺序保护现有数据：
+
+1. **先解压校验**：检查 zip 完整性、CSV 表头（必须有 `callsign` 列）、空呼号行、重复记录 ID、路径安全与文件大小。校验不过直接中止，不碰现有数据。
+2. **自动安全备份**：如果当前有卡片，先把当前全部数据自动导出到应用私有目录 `files/safety-backup/last-import-safety.zip`。若这一步失败，直接取消导入。导入成功后可在「设置 → 数据 → 导出上次导入前的自动备份」或导入完成弹窗里导出这份旧数据。
+3. **原子替换与回滚**：把现有照片目录整体改名保留后，再写入新照片并在一个数据库事务里写回记录；任何一步失败都会把原照片目录还原，原有卡片和照片不丢。
+
+为了保护数据，空备份（0 张卡片）会被拒绝导入，以免误清空手机里的记录。
 
 ## 数据存在哪
-
 所有内容在应用私有目录（`/data/data/com.laowangbenzun.qslcard/`），卸载即消失：
 
 - `databases/qsl.db`：卡片字段
 - `files/cards/`：照片原图（导入时压缩到长边 1600px）
+- `files/safety-backup/last-import-safety.zip`：最近一次导入前自动生成的安全备份（仅保留最近一份，不随备份导出）
 - `cache/thumbs/`：列表缩略图
 
 备份 zip 结构：
@@ -114,33 +119,33 @@ qsl-backup-xxxxxxxx-xxxxxx.zip
     ├── 12-front.jpg
     └── 12-back.jpg
 ```
+CSV 列：`id,callsign,type,category,contact_type,contact,date,band,mode,freq,status,notes,front,back,created,updated,sent_at`。
 
-CSV 列：`id,callsign,type,category,contact_type,contact,date,band,mode,freq,status,notes,front,back,created,updated`。
-
-`status` 只对去卡有意义（待寄出 / 待回卡 / 已回卡），来卡留空。导入按列名读取，旧备份缺少的列按空值处理。
+- `status` 只对去卡有意义（待寄出 / 待回卡 / 已回卡），来卡留空。
+- `front` / `back` 为 zip 内 `photos/` 下的照片文件名，无照片时为空；兼容 1.0 备份里的旧绝对路径（导入时自动回退查找 `<id>-front.jpg` / `<id>-back.jpg`）。
+- `sent_at` 为寄出时间（毫秒时间戳），用于精确保留 30 天回卡提醒起点；导入 1.0 旧备份（无此列）时按原逻辑用更新时间近似。
+- 导入按列名读取，缺少的可选列按空值处理。
 
 ## 从源码构建
-
-本仓库**没有使用 Gradle**。它是在 Android 手机上的 Ubuntu（proot，arm64）环境里用 `aapt + javac + d8 + zipalign + apksigner` 手工管线构建的，`build.sh` 就是完整构建脚本。
+本仓库**没有使用 Gradle**。它最早是在 Android 手机上的 Ubuntu（proot，arm64）环境里用 `aapt + javac + d8 + zipalign + apksigner` 手工管线构建的，`build.sh` 就是完整构建脚本，同样可在普通 Linux 桌面或服务器上运行。
 
 ### 依赖
 
-- Linux（x86_64 或 arm64 均可）
-- JDK 17（`javac`、`java`）
-- `aapt`、`zipalign`、`apksigner`（Debian/Ubuntu 的 `aapt`、`apksigner`、`zipalign` 包）
-- Android SDK 的 `android.jar`（API 34）与 `r8.jar`（D8 用）
+- Linux（x86_64 或 arm64 均可）、JDK 17
+- `aapt`、`zipalign`、`apksigner`（在 PATH 中，或位于 Android SDK `build-tools` 目录下）
+- Android SDK API 34 的 `android.jar`、R8/D8 的 `r8.jar`（或 `build-tools` 中的 `d8.jar`）
 
-默认路径（可在 `build.sh` 顶部修改）：
+路径可通过环境变量指定（默认依次尝试 `/opt/android-sdk/platform-34/android-34/android.jar` 和 `$ANDROID_SDK_ROOT/platforms/android-34/android.jar`）：
 
-```
-/opt/android-sdk/platform-34/android-34/android.jar
-/opt/android-sdk/r8.jar
+```bash
+export ANDROID_SDK_ROOT=/path/to/android-sdk
+# 或单独指定：QSL_ANDROID_JAR=... QSL_R8_JAR=... ./build.sh
 ```
 
 ### 获取源码
 
-```bash
-git clone https://github.com/你的用户名/QSL-card-recorder.git
+```
+git clone https://github.com/laowangbenzun/QSL-card-recorder.git
 cd QSL-card-recorder
 ```
 
@@ -150,21 +155,49 @@ cd QSL-card-recorder
 ./build.sh
 ```
 
-产物为 `build/toolbox.apk`。
+产物为 `build/QSL卡片记录-<版本号>.apk`（例如 `build/QSL卡片记录-1.0.1.apk`），同目录生成 `.sha256` 校验文件。
 
 ### 签名
 
-构建脚本用 `keystore/release.jks` 签名，别名 `qslcard`、密码 `qslcard2026`（见 `build.sh` 顶部的 `KS_PASS`）。这个 keystore 在 `.gitignore` 里，不会进仓库；换机器时把它一起带过去即可。
+脚本**不再在仓库里硬编码密码**，密码从环境变量或本地配置文件读取（二选一）：
 
-没有这个文件时会退回临时调试签名，每次构建的指纹都不同，只适合本地跑一跑。
+方式一：环境变量（推荐，不留文件）
 
-注意两点：keystore 丢了，已安装的用户就收不到更新了；keystore 泄露，别人就能签出可信的假更新。
+```bash
+QSL_KS_PASS=你的密钥库密码 ./build.sh
+# 可选覆盖：QSL_KS_PATH（默认 keystore/release.jks）、QSL_KS_ALIAS（默认 qslcard）、QSL_KEY_PASS
+```
+
+方式二：`keystore/keystore.properties`（`keystore/` 目录已被 gitignore）：
+
+```properties
+storeFile=keystore/release.jks
+keyAlias=qslcard
+storePassword=你的密钥库密码
+keyPassword=你的密钥密码
+```
+
+签名规则：
+
+- 找到 `keystore/release.jks` 但**未提供密码**时，脚本直接报错退出，**不会**悄悄退回调试签名。
+- 只有没有 `keystore/release.jks`（或显式设 `QSL_DEBUG=1`）时才使用本地固定调试签名 `keystore/debug.keystore`。调试密钥只生成一次并复用，因此连续本地测试包之间可以互相覆盖安装。
+- 正式签名包要用你手机上已安装版本对应的同一个 `release.jks` 才能覆盖安装。
 
 ### 约束
 
-- `javac` 以 `-source 8 -target 8` 编译，且 Android 的 `android.jar` 不含 `LambdaMetafactory`，**代码里不能使用 lambda 表达式**，只能用匿名内部类
-- `aapt` 为 v1，只能读 API 34 及更早版本的资源表；换成更新的 `android.jar` 会导致资源编译失败
-- 新增 Activity 必须同时写进 `AndroidManifest.xml`，`build.sh` 第 0 步会做检查
+- `javac` 以 `-source 8 -target 8` 编译，且 Android 的 `android.jar` 不含 `LambdaMetafactory`，**业务代码里不要使用 lambda 表达式**，只能用匿名内部类。
+- `aapt` 为 v1，只能读 API 34 及更早版本的资源表；换用更新的 `android.jar` 前请先确认资源编译通过。
+- 新增 Activity 必须同时写进 `AndroidManifest.xml`，`build.sh` 第 0 步会做检查。
+
+### 运行数据层与界面测试
+
+仓库的 `tests/` 目录内置了基于 JUnit4 + Robolectric 的测试（无需连接真机，直接运行真实的 SQLite、`Backup`、`MainActivity`、`EditCardActivity` 代码）：
+
+```bash
+./tests/run-tests.sh
+```
+
+依赖 JDK 17+、Maven（`mvn`）和 `aapt`；需要联网下载测试依赖。若处于 HTTPS 证书被代理拦截的环境，可设置 `JAVA_TOOL_OPTIONS` / `MAVEN_OPTS` 指向系统 CA 证书库。
 
 ## 目录结构
 

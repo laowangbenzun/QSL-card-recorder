@@ -24,7 +24,7 @@ Once paper QSL cards pile up, the usual questions are: whose reply card has not 
 
 ### Install
 
-Download the latest `QSL卡片记录-x.y.apk` from [Releases](../../releases).
+Download the latest APK from [Releases](../../releases) (use the exact file name listed there; local source builds produce `build/QSL卡片记录-<version>.apk`).
 
 - Requires Android 7.0 (API 24) or newer
 - The first launch asks you to accept the user agreement; you can revoke it later via "Settings → Other → Revoke agreement"
@@ -92,55 +92,60 @@ If an outgoing card has been in "Awaiting reply" for 30 days, the app reminds yo
 - Long-press a card or tap "Multi-select" for batch delete, batch category or batch reply state
 
 ### Backup and restore
+"Settings → Data → Export backup" writes a zip wherever you choose. "Import backup" is an overwrite restore with a confirmation dialog.
 
-"Settings → Data → Export backup" creates a zip wherever you choose; "Import backup" restores it in place after a confirmation dialog.
+Restore protects existing data in three steps:
 
-> Import unpacks and validates first, and only replaces current data once the backup is confirmed usable. Still, exporting a fresh backup before importing is recommended.
+1. **Extract and validate first**: checks zip integrity, CSV headers (`callsign` required), blank callsigns, duplicate record IDs, path safety and size limits. Invalid backups abort before touching anything.
+2. **Automatic safety backup**: if you currently have cards, everything is first exported to `files/safety-backup/last-import-safety.zip`. If that fails, the import is cancelled. After a successful import, export that pre-import copy via "Settings → Data → Export last pre-import automatic backup" or from the import result dialog.
+3. **Atomic swap with rollback**: the current photo directory is renamed aside before new photos are copied and records are written inside a single SQLite transaction. Any failure rolls the old photo directory back, leaving original cards and photos intact.
+
+Empty backups (0 cards) are rejected to prevent accidental wiping.
 
 ## Where the data lives
-
-Everything is in the app's private directory (`/data/data/com.laowangbenzun.qslcard/`) and disappears on uninstall:
+Everything lives in the app-private directory (`/data/data/com.laowangbenzun.qslcard/`) and is deleted on uninstall:
 
 - `databases/qsl.db`: card fields
-- `files/cards/`: original photos (compressed to 1600 px on the long side on import)
+- `files/cards/`: full-size photos (compressed to 1600px long edge on import)
+- `files/safety-backup/last-import-safety.zip`: the most recent automatic pre-import safety backup (latest one only, not included in exported backups)
 - `cache/thumbs/`: list thumbnails
 
 Backup zip layout:
 
 ```
 qsl-backup-xxxxxxxx-xxxxxx.zip
-├── qsl-cards.csv        # card fields, UTF-8 with BOM, opens in Excel
+├── qsl-cards.csv        # UTF-8 with BOM, opens in Excel
 └── photos/
     ├── 12-front.jpg
     └── 12-back.jpg
 ```
+CSV columns: `id,callsign,type,category,contact_type,contact,date,band,mode,freq,status,notes,front,back,created,updated,sent_at`.
 
-CSV columns: `id,callsign,type,category,contact_type,contact,date,band,mode,freq,status,notes,front,back,created,updated`.
-
-`status` only applies to outgoing cards (To send / Awaiting reply / Replied); incoming cards leave it empty. Import reads by column name, so columns missing from older backups are treated as empty.
+- `status` applies only to outgoing cards (待寄出 / 待回卡 / 已回卡); blank for incoming cards.
+- `front` / `back` are photo file names inside `photos/` (blank when absent). Legacy 1.0 absolute paths in older backups are also supported by falling back to `<id>-front.jpg` / `<id>-back.jpg`.
+- `sent_at` is the sent timestamp in epoch milliseconds so the 30-day reply reminder stays accurate. For v1.0 backups without this column, the updated timestamp is used as an approximation.
+- Import reads columns by name; missing optional columns default to empty.
 
 ## Building from source
-
-This repository **does not use Gradle**. It is built on Ubuntu (proot, arm64) running on an Android phone with a hand-rolled `aapt + javac + d8 + zipalign + apksigner` pipeline; `build.sh` is the complete build script.
+The repository does **not** use Gradle. It was originally built on an Android phone running Ubuntu (proot, arm64) with `aapt + javac + d8 + zipalign + apksigner`, and `build.sh` is the complete pipeline. It also runs on regular Linux desktops or servers.
 
 ### Requirements
 
-- Linux (x86_64 or arm64)
-- JDK 17 (`javac`, `java`)
-- `aapt`, `zipalign`, `apksigner` (Debian/Ubuntu `aapt`, `apksigner`, `zipalign` packages)
-- Android SDK `android.jar` (API 34) and `r8.jar` (for D8)
+- Linux (x86_64 or arm64), JDK 17
+- `aapt`, `zipalign`, `apksigner` (on `PATH` or inside Android SDK `build-tools`)
+- Android SDK API 34 `android.jar`, plus `r8.jar` or `d8.jar` from `build-tools`
 
-Default paths (editable at the top of `build.sh`):
+Paths can be overridden with environment variables (defaults check `/opt/android-sdk/platform-34/android-34/android.jar` and then `$ANDROID_SDK_ROOT/platforms/android-34/android.jar`):
 
-```
-/opt/android-sdk/platform-34/android-34/android.jar
-/opt/android-sdk/r8.jar
+```bash
+export ANDROID_SDK_ROOT=/path/to/android-sdk
+# Or set individually: QSL_ANDROID_JAR=... QSL_R8_JAR=... ./build.sh
 ```
 
 ### Get the source
 
-```bash
-git clone https://github.com/your-name/QSL-card-recorder.git
+```
+git clone https://github.com/laowangbenzun/QSL-card-recorder.git
 cd QSL-card-recorder
 ```
 
@@ -150,21 +155,49 @@ cd QSL-card-recorder
 ./build.sh
 ```
 
-The output is `build/toolbox.apk`.
+Output: `build/QSL卡片记录-<version>.apk` (e.g. `build/QSL卡片记录-1.0.1.apk`), along with a `.sha256` checksum file.
 
 ### Signing
 
-The script signs with `keystore/release.jks` (alias `qslcard`, password `qslcard2026`; see `KS_PASS` at the top of `build.sh`). The keystore is git-ignored; copy it with you when changing machines.
+The script **no longer hard-codes passwords**. Provide the password via an environment variable or a local properties file:
 
-Without it, the script falls back to a throwaway debug signature whose fingerprint changes on every build — fine for local testing only.
+Option 1 — environment variable (recommended):
 
-Two warnings: losing the keystore means existing users can never receive updates; leaking it lets someone sign convincing fake updates.
+```bash
+QSL_KS_PASS=your-keystore-password ./build.sh
+# Optional overrides: QSL_KS_PATH (default keystore/release.jks), QSL_KS_ALIAS (default qslcard), QSL_KEY_PASS
+```
+
+Option 2 — `keystore/keystore.properties` (`keystore/` is git-ignored):
+
+```properties
+storeFile=keystore/release.jks
+keyAlias=qslcard
+storePassword=your-keystore-password
+keyPassword=your-key-password
+```
+
+Signing rules:
+
+- If `keystore/release.jks` exists but **no password is provided**, the script exits with an error rather than silently falling back to a debug signature.
+- Only when `release.jks` is absent (or `QSL_DEBUG=1` is set) does it use a fixed local debug keystore `keystore/debug.keystore`. That debug key is generated once and reused, so consecutive local test builds can be installed over each other.
+- Over-the-air/update installation requires the same `release.jks` used by the version already installed on the phone.
 
 ### Constraints
 
-- `javac` compiles with `-source 8 -target 8`, and Android's `android.jar` has no `LambdaMetafactory`, so **lambdas are not allowed**; use anonymous inner classes
-- `aapt` is v1 and can only read resource tables up to API 34; a newer `android.jar` breaks resource compilation
-- Every new Activity must also be declared in `AndroidManifest.xml`; step 0 of `build.sh` checks this
+- Compiled with `-source 8 -target 8`; Android's `android.jar` has no `LambdaMetafactory`, so **do not use lambdas** in app code — use anonymous inner classes.
+- `aapt` is v1 and reads resource tables up to API 34; verify resource compilation before trying newer `android.jar` files.
+- New Activities must be declared in `AndroidManifest.xml`; `build.sh` step 0 checks this.
+
+### Running tests
+
+`tests/` contains JUnit4 + Robolectric tests (no phone required; runs the real SQLite, `Backup`, `MainActivity` and `EditCardActivity` code):
+
+```bash
+./tests/run-tests.sh
+```
+
+Requires JDK 17+, Maven (`mvn`) and `aapt`; downloads test dependencies on first run.
 
 ## Project layout
 
