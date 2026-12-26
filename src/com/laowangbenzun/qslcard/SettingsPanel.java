@@ -27,6 +27,7 @@ public class SettingsPanel extends LinearLayout {
     private final Palette p;
     private final Runnable onDataChanged;
     private TextView bandValue, modeValue;
+    private View safetyRow, safetyDivider;
 
     public SettingsPanel(Activity activity, Palette palette) {
         this(activity, palette, null);
@@ -146,6 +147,16 @@ public class SettingsPanel extends LinearLayout {
                         pickImport();
                     }
                 }));
+        safetyDivider = divider();
+        dataCard.addView(safetyDivider);
+        safetyRow = row("导出上次导入前的自动备份", text("", 15, p.sub),
+                new View.OnClickListener() {
+                    public void onClick(View v) {
+                        exportSafetyPick();
+                    }
+                });
+        dataCard.addView(safetyRow);
+        refreshSafetyRow();
         addView(dataCard, new LinearLayout.LayoutParams(-1, -2));
 
         TextView sec2 = text("其他", 13, p.sub);
@@ -196,7 +207,7 @@ public class SettingsPanel extends LinearLayout {
     public void importFrom(final Uri uri) {
         new AlertDialog.Builder(a)
                 .setTitle("导入备份")
-                .setMessage("会清空现有的卡片和照片，再用这个备份完整还原。继续吗？")
+                .setMessage("导入前会先自动备份当前数据。随后用这个备份覆盖还原卡片和照片；若导入中途出错，会自动恢复原数据。继续吗？")
                 .setPositiveButton("覆盖导入", new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int w) {
                         doImport(uri);
@@ -220,13 +231,57 @@ public class SettingsPanel extends LinearLayout {
                     public void run() {
                         dlg.dismiss();
                         if (r.startsWith("ok:")) {
-                            Toast.makeText(a, "已导入 " + r.substring(3) + " 张卡片",
-                                    Toast.LENGTH_LONG).show();
+                            refreshSafetyRow();
                             if (onDataChanged != null) onDataChanged.run();
+                            String summary = Backup.getLastRestoreSummary();
+                            if (summary == null || summary.isEmpty()) {
+                                summary = "已导入 " + r.substring(3) + " 张卡片";
+                            }
+                            AlertDialog.Builder b = new AlertDialog.Builder(a)
+                                    .setTitle("导入完成")
+                                    .setMessage(summary)
+                                    .setPositiveButton("知道了", null);
+                            if (Backup.hasSafetyBackup(a)) {
+                                b.setNeutralButton("导出自动备份", new DialogInterface.OnClickListener() {
+                                    public void onClick(DialogInterface d, int w) {
+                                        exportSafetyPick();
+                                    }
+                                });
+                            }
+                            b.show();
                         } else {
                             Toast.makeText(a, "导入失败：" + r.substring("err:".length()),
                                     Toast.LENGTH_LONG).show();
                         }
+                    }
+                });
+            }
+        }).start();
+    }
+
+
+    private void refreshSafetyRow() {
+        int vis = Backup.hasSafetyBackup(a) ? View.VISIBLE : View.GONE;
+        if (safetyRow != null) safetyRow.setVisibility(vis);
+        if (safetyDivider != null) safetyDivider.setVisibility(vis);
+    }
+
+    private void exportSafetyPick() {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/zip");
+        intent.putExtra(Intent.EXTRA_TITLE, "qsl-safety-backup-" + System.currentTimeMillis() + ".zip");
+        a.startActivityForResult(intent, MainActivity.REQ_EXPORT_SAFETY);
+    }
+
+    public void exportSafetyTo(final Uri uri) {
+        new Thread(new Runnable() {
+            public void run() {
+                final String r = Backup.exportSafetyBackup(a, uri);
+                a.runOnUiThread(new Runnable() {
+                    public void run() {
+                        Toast.makeText(a, r.startsWith("ok:") ? "已导出自动备份" : ("导出失败：" + r.substring("err:".length())),
+                                Toast.LENGTH_LONG).show();
                     }
                 });
             }

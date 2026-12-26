@@ -60,6 +60,9 @@ public class EditCardActivity extends Activity {
     private TextView statusValue;
     private int statusState;
     private String origFrontPath;
+    private String origBackPath;
+    private final java.util.List<String> sessionImports = java.util.Collections.synchronizedList(new java.util.ArrayList<String>());
+    private volatile boolean destroyed;
     private Slot front, back;
     private TextView tabIn, tabOut;
     private Uri pendingCameraUri;
@@ -88,6 +91,7 @@ public class EditCardActivity extends Activity {
                 card = c;
                 editing = true;
                 origFrontPath = c.frontPath;
+                origBackPath = c.backPath;
             } else {
                 cardId = 0;
             }
@@ -661,9 +665,14 @@ public class EditCardActivity extends Activity {
             public void run() {
                 try {
                     final String path = ImageStore.importImage(EditCardActivity.this, uri);
+                    sessionImports.add(path);
                     cleanup(uri, deleteAfter);
                     runOnUiThread(new Runnable() {
                         public void run() {
+                            if (destroyed) {
+                                db.deletePhotoIfUnreferenced(path);
+                                return;
+                            }
                             if (isFront) {
                                 card.frontPath = path;
                                 show(front, path);
@@ -763,27 +772,33 @@ public class EditCardActivity extends Activity {
         }
 
         boolean isNew = cardId == 0;
-        if (isNew && card.type == 1) {
-            QslCard exist = db.findByCall(card.callsign, 1);
-            if (exist != null) {
-                card.id = exist.id;
-                card.created = exist.created;
-                if (card.frontPath == null || card.frontPath.isEmpty()) card.frontPath = exist.frontPath;
-                if (card.backPath == null || card.backPath.isEmpty()) card.backPath = exist.backPath;
+        try {
+            if (isNew && card.type == 1) {
+                QslCard exist = db.findByCall(card.callsign, 1);
+                if (exist != null) {
+                    card.id = exist.id;
+                    card.created = exist.created;
+                    if (card.sent) card.sentAt = exist.sentAt;
+                    if (card.frontPath == null || card.frontPath.isEmpty()) card.frontPath = exist.frontPath;
+                    if (card.backPath == null || card.backPath.isEmpty()) card.backPath = exist.backPath;
+                    db.update(card);
+                    toast("去卡里已有 " + card.callsign + "，已更新同一张");
+                    finish();
+                    return;
+                }
+            }
+            if (isNew) {
+                long id = db.insert(card);
+                if (id <= 0) {
+                    toast("保存失败");
+                    return;
+                }
+            } else {
                 db.update(card);
-                toast("去卡里已有 " + card.callsign + "，已更新同一张");
-                finish();
-                return;
             }
-        }
-        if (isNew) {
-            long id = db.insert(card);
-            if (id <= 0) {
-                toast("保存失败");
-                return;
-            }
-        } else {
-            db.update(card);
+        } catch (Exception e) {
+            toast("保存失败：" + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+            return;
         }
 
         boolean photoAdded = editing && (origFrontPath == null || origFrontPath.isEmpty())
@@ -792,6 +807,22 @@ public class EditCardActivity extends Activity {
             linkIncoming(card);
         }
         finish();
+    }
+
+
+    @Override
+    protected void onDestroy() {
+        destroyed = true;
+        try {
+            // 清理本次会话新导入但未入库的照片（保存的会被数据库引用，自动保留）
+            java.util.List<String> copy = new java.util.ArrayList<String>(sessionImports);
+            for (String path : copy) db.deletePhotoIfUnreferenced(path);
+            // 若替换掉了原照片并保存，旧照片不再被任何记录引用则一并清理；未保存退出则原照片仍被引用而保留
+            db.deletePhotoIfUnreferenced(origFrontPath);
+            db.deletePhotoIfUnreferenced(origBackPath);
+        } catch (Throwable ignored) {
+        }
+        super.onDestroy();
     }
 
     private long parseDate(String s) {
