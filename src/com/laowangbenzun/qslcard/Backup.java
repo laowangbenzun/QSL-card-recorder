@@ -122,7 +122,7 @@ public class Backup {
         if (parent != null && !parent.exists()) parent.mkdirs();
 
         StringBuilder csv = new StringBuilder("\uFEFF");
-        csv.append("id,callsign,type,category,contact_type,contact,date,band,mode,freq,status,notes,front,back,created,updated,sent_at\r\n");
+        csv.append("id,callsign,type,category,contact_type,contact,date,band,mode,freq,status,notes,front,back,created,updated,sent_at,time_on,rst_sent,rst_rcvd,gridsquare,qth,my_callsign,my_grid,submode,power\r\n");
 
         List<String> photoEntries = new ArrayList<String>();
         List<File> photoFiles = new ArrayList<File>();
@@ -148,7 +148,16 @@ public class Backup {
             csv.append(esc(backName)).append(',');
             csv.append(fmtDate(k.created)).append(',');
             csv.append(fmtDate(k.updated)).append(',');
-            csv.append(k.sentAt > 0 ? String.valueOf(k.sentAt) : "").append("\r\n");
+            csv.append(k.sentAt > 0 ? String.valueOf(k.sentAt) : "");
+            csv.append(',').append(esc(k.timeOn));
+            csv.append(',').append(esc(k.rstSent));
+            csv.append(',').append(esc(k.rstRcvd));
+            csv.append(',').append(esc(k.gridsquare));
+            csv.append(',').append(esc(k.qth));
+            csv.append(',').append(esc(k.myCallsign));
+            csv.append(',').append(esc(k.myGrid));
+            csv.append(',').append(esc(k.submode));
+            csv.append(',').append(esc(k.power)).append("\r\n");
             if (!frontName.isEmpty()) {
                 photoEntries.add("photos/" + frontName);
                 photoFiles.add(ff);
@@ -163,6 +172,31 @@ public class Backup {
         try {
             zip.putNextEntry(new ZipEntry("qsl-cards.csv"));
             zip.write(csv.toString().getBytes("UTF-8"));
+            zip.closeEntry();
+
+            StringBuilder exCsv = new StringBuilder("\uFEFF");
+            exCsv.append("card_id,band,mode,submode,freq,date,time_on,rst_sent,rst_rcvd,grid,power\r\n");
+            Map<Long, List<QsoItem>> extrasMap = db.getAllExtraQsos();
+            for (int i = 0; i < all.size(); i++) {
+                List<QsoItem> list = extrasMap.get(Long.valueOf(all.get(i).id));
+                if (list == null) continue;
+                for (int j = 0; j < list.size(); j++) {
+                    QsoItem q = list.get(j);
+                    exCsv.append(q.cardId).append(',')
+                            .append(esc(q.band)).append(',')
+                            .append(esc(q.mode)).append(',')
+                            .append(esc(q.submode)).append(',')
+                            .append(esc(q.freq)).append(',')
+                            .append(fmt(q.date)).append(',')
+                            .append(esc(q.timeOn)).append(',')
+                            .append(esc(q.rstSent)).append(',')
+                            .append(esc(q.rstRcvd)).append(',')
+                            .append(esc(q.grid)).append(',')
+                            .append(esc(q.power)).append("\r\n");
+                }
+            }
+            zip.putNextEntry(new ZipEntry("extra_qsos.csv"));
+            zip.write(exCsv.toString().getBytes("UTF-8"));
             zip.closeEntry();
             for (int i = 0; i < photoEntries.size(); i++) {
                 zip.putNextEntry(new ZipEntry(photoEntries.get(i)));
@@ -209,6 +243,7 @@ public class Backup {
             InputStream rawIn = c.getContentResolver().openInputStream(uri);
             if (rawIn == null) return "err:无法读取备份文件";
             String csv = null;
+            String extraCsv = null;
             Map<String, File> stagedPhotos = new HashMap<String, File>();
             long totalBytes = 0;
             ZipInputStream zin = new ZipInputStream(rawIn);
@@ -232,6 +267,17 @@ public class Backup {
                             bo.write(buf, 0, k);
                         }
                         csv = new String(bo.toByteArray(), "UTF-8");
+                    } else if ("extra_qsos.csv".equals(n)) {
+                        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                        int k;
+                        while ((k = zin.read(buf)) > 0) {
+                            totalBytes += k;
+                            if (bo.size() > MAX_CSV_BYTES || totalBytes > MAX_TOTAL_BYTES) {
+                                throw new IllegalArgumentException("备份明细数据过大，已中止导入");
+                            }
+                            bo.write(buf, 0, k);
+                        }
+                        extraCsv = new String(bo.toByteArray(), "UTF-8");
                     } else if (n.startsWith("photos/") && n.length() > 7
                             && n.substring(7).indexOf('/') < 0) {
                         String fileName = n.substring(7);
@@ -341,8 +387,12 @@ public class Backup {
                 File dest = new File(cardDir, dstNames.get(i));
                 copyFile(src, dest);
             }
+            Set<Long> cardIdSet = new HashSet<Long>();
+            for (int i = 0; i < cards.size(); i++) cardIdSet.add(Long.valueOf(cards.get(i).id));
+            List<QsoItem> extraItems = parseExtraCsv(extraCsv, cardIdSet);
+
             clearThumbCache(c);
-            db.restoreAll(cards); // insertOrThrow + 单事务，任一行失败抛异常
+            db.restoreAll(cards, extraItems); // insertOrThrow + 单事务，任一行失败抛异常
 
             // 成功：清理回滚目录
             if (bakDir.exists()) deleteRecursively(bakDir);
@@ -357,6 +407,9 @@ public class Backup {
             sb.append("已恢复 ").append(cards.size()).append(" 张卡片（来卡 ")
                     .append(inCount).append(" 张、去卡 ").append(outCount)
                     .append(" 张），照片 ").append(srcNames.size()).append(" 张。");
+            if (!extraItems.isEmpty()) {
+                sb.append("\n已一并恢复合卡附加通联明细 ").append(extraItems.size()).append(" 条。");
+            }
             if (missingCount > 0) {
                 sb.append("\n注意：有 ").append(missingCount).append(" 处照片在备份文件中缺失，已留空。");
             }
@@ -446,7 +499,7 @@ public class Backup {
         }
     }
 
-    private static List<ParsedRow> parseCsv(String text) {
+    private static List<String[]> readCsvRows(String text) {
         List<String[]> rows = new ArrayList<String[]>();
         List<String> cur = new ArrayList<String>();
         StringBuilder field = new StringBuilder();
@@ -485,6 +538,11 @@ public class Backup {
             cur.add(field.toString());
             rows.add(cur.toArray(new String[0]));
         }
+        return rows;
+    }
+
+    private static List<ParsedRow> parseCsv(String text) {
+        List<String[]> rows = readCsvRows(text);
         if (rows.isEmpty()) throw new IllegalArgumentException("CSV 为空");
 
         String[] head = rows.get(0);
@@ -529,6 +587,22 @@ public class Backup {
             k.updated = parseDate(cell(row, col, "updated"), "yyyy-MM-dd HH:mm");
             k.sentAt = num(row, col, "sent_at");
             if (k.sentAt <= 0 && k.sent) k.sentAt = k.updated;
+            // 新版通联字段：旧备份无这些列时 cell 返回 ""，保持默认空值
+            String rawTime = cell(row, col, "time_on").trim();
+            String normTime = QsoTime.normalize(rawTime);
+            k.timeOn = normTime != null ? normTime : rawTime;
+            k.rstSent = cell(row, col, "rst_sent").trim();
+            k.rstRcvd = cell(row, col, "rst_rcvd").trim();
+            String rawGrid = cell(row, col, "gridsquare").trim();
+            String normGrid = GridLocator.normalize(rawGrid);
+            k.gridsquare = normGrid != null ? normGrid : rawGrid;
+            k.qth = cell(row, col, "qth");
+            k.myCallsign = cell(row, col, "my_callsign").trim().toUpperCase(Locale.US);
+            String rawMyGrid = cell(row, col, "my_grid").trim();
+            String normMyGrid = GridLocator.normalize(rawMyGrid);
+            k.myGrid = normMyGrid != null ? normMyGrid : rawMyGrid;
+            k.submode = cell(row, col, "submode").trim().toUpperCase(Locale.US);
+            k.power = cell(row, col, "power").trim();
 
             if (k.id <= 0) {
                 while (usedIds.contains(Long.valueOf(nextAutoId))) nextAutoId++;
@@ -542,6 +616,45 @@ public class Backup {
             pr.frontRef = cell(row, col, "front");
             pr.backRef = cell(row, col, "back");
             out.add(pr);
+        }
+        return out;
+    }
+
+    private static List<QsoItem> parseExtraCsv(String text, Set<Long> validCardIds) {
+        List<QsoItem> out = new ArrayList<QsoItem>();
+        if (text == null || text.trim().isEmpty()) return out;
+        List<String[]> rows = readCsvRows(text);
+        if (rows.size() < 2) return out;
+        String[] head = rows.get(0);
+        if (head.length > 0 && head[0].startsWith("\uFEFF")) head[0] = head[0].substring(1);
+        Map<String, Integer> col = new HashMap<String, Integer>();
+        for (int j = 0; j < head.length; j++) col.put(head[j].trim(), Integer.valueOf(j));
+
+        for (int r = 1; r < rows.size(); r++) {
+            String[] row = rows.get(r);
+            long cid = num(row, col, "card_id");
+            if (cid <= 0 || !validCardIds.contains(Long.valueOf(cid))) continue;
+            QsoItem q = new QsoItem();
+            q.cardId = cid;
+            q.band = cell(row, col, "band").trim();
+            q.mode = cell(row, col, "mode").trim().toUpperCase(Locale.US);
+            q.submode = cell(row, col, "submode").trim().toUpperCase(Locale.US);
+            q.freq = cell(row, col, "freq").trim();
+            String dateCell = cell(row, col, "date").trim();
+            if (dateCell.matches("[0-9]{10,}")) {
+                try { q.date = Long.parseLong(dateCell); } catch (Exception ignored) { }
+            } else {
+                q.date = parseDate(dateCell, "yyyy-MM-dd");
+            }
+            String rt = QsoTime.normalize(cell(row, col, "time_on"));
+            q.timeOn = rt != null ? rt : "";
+            q.rstSent = cell(row, col, "rst_sent").trim();
+            q.rstRcvd = cell(row, col, "rst_rcvd").trim();
+            String rawG = cell(row, col, "grid").trim();
+            String ng = GridLocator.normalize(rawG);
+            q.grid = ng != null ? ng : rawG;
+            q.power = cell(row, col, "power").trim();
+            out.add(q);
         }
         return out;
     }

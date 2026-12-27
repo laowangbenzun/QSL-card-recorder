@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="tag_motion_bound" type="id" />
+    <item name="tag_glow_bound" type="id" />
+    <item name="tag_motion_scale_anim" type="id" />
+    <item name="tag_pill_anim" type="id" />
+    <item name="tag_group_stagger_anim" type="id" />
+    <item name="tag_card_id" type="id" />
+    <item name="tag_dialog_pop_anim" type="id" />
+    <item name="tag_seg_thumb_anim" type="id" />
+    <item name="tag_glass_thumb_ctl" type="id" />
+    <item name="tag_dialog_styled" type="id" />
+    <item name="tag_dialog_window_styled" type="id" />
+</resources>

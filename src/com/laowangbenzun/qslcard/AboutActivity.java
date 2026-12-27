@@ -15,7 +15,7 @@ import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-public class AboutActivity extends Activity {
+public class AboutActivity extends BasePage {
 
     private Palette p;
 
@@ -24,66 +24,79 @@ public class AboutActivity extends Activity {
         super.onCreate(savedInstanceState);
         p = new Palette(this);
 
-        getWindow().setStatusBarColor(p.bg);
-        getWindow().setNavigationBarColor(p.bg);
-        if (android.os.Build.VERSION.SDK_INT >= 23) {
-            int flags = getWindow().getDecorView().getSystemUiVisibility();
-            if (p.dark) flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-            else flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-            getWindow().getDecorView().setSystemUiVisibility(flags);
-        }
+        Ui.applySystemBars(this, p);
+
+        android.widget.FrameLayout rootFrame = new android.widget.FrameLayout(this);
+        AuroraBackdrop aurora = new AuroraBackdrop(this, p);
+        rootFrame.addView(aurora, new android.widget.FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(p.bg);
+        root.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        rootFrame.addView(root, new android.widget.FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(8), dp(6), dp(16), dp(6));
+        header.setPadding(dp(12), dp(10), dp(16), dp(8));
 
-        TextView back = text("\u2039", 32, p.text);
-        back.setPadding(dp(10), 0, dp(10), 0);
-        back.setClickable(true);
-        back.setOnClickListener(new View.OnClickListener() {
+        View back = Ui.backButton(this, new View.OnClickListener() {
             public void onClick(View v) {
                 finish();
             }
         });
-        header.addView(back);
+        header.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
-        TextView title = text("关于", 18, p.text);
-        title.setTypeface(null, Typeface.BOLD);
+        TextView title = text("关于", 20, p.text);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1f);
-        tlp.leftMargin = dp(6);
+        tlp.leftMargin = dp(10);
         header.addView(title, tlp);
         root.addView(header);
 
         ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setClipToPadding(false);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(20), dp(8), dp(20), dp(36));
+        content.setPadding(dp(18), dp(8), dp(18), dp(36));
         sv.addView(content, new LinearLayout.LayoutParams(-1, -2));
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
-        setContentView(root);
+        setContentView(rootFrame);
 
         ImageView badge = new ImageView(this);
         badge.setImageResource(R.drawable.ic_about_logo);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(88), dp(88));
+        badge.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        Ui.roundClip(badge, dp(22), p.dark ? 0f : dp(2.5f));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(92), dp(92));
         blp.gravity = Gravity.CENTER_HORIZONTAL;
-        blp.topMargin = dp(8);
+        blp.topMargin = dp(12);
         content.addView(badge, blp);
 
-        TextView name = text("QSL卡片记录", 22, p.text);
-        name.setTypeface(null, Typeface.BOLD);
+        TextView name = text("QSL卡片记录", 24, p.text);
+        name.setLetterSpacing(0.02f);
+        name.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         name.setGravity(Gravity.CENTER);
         name.setPadding(0, dp(12), 0, 0);
         content.addView(name, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView ver = text("版本 " + versionName() + " \u00b7 本地存储，不联网", 13, p.sub);
+        TextView ver = text("版本 " + versionName() + " \u00b7 本地存储，不联网", 12.5f, p.sub);
         ver.setGravity(Gravity.CENTER);
-        ver.setPadding(0, dp(4), 0, dp(20));
+        ver.setPadding(0, dp(6), 0, dp(16));
         content.addView(ver, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView whatsNewBtn = Ui.primaryButton(this, p, "2.0 新特性一览");
+        whatsNewBtn.setTextSize(14.5f);
+        whatsNewBtn.setPadding(dp(16), dp(11), dp(16), dp(11));
+        whatsNewBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                startActivity(new Intent(AboutActivity.this, WelcomeActivity.class));
+                overridePendingTransition(R.anim.hyper_open_in, R.anim.fade_out);
+            }
+        });
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(-1, -2);
+        nlp.bottomMargin = dp(16);
+        content.addView(whatsNewBtn, nlp);
 
         LinearLayout descCard = card();
         TextView desc = text("为业余无线电爱好者准备的 QSL 卡片收藏册。"
@@ -99,18 +112,15 @@ public class AboutActivity extends Activity {
         content.addView(authorTitle);
 
         LinearLayout authorCard = card();
-        authorCard.setPadding(dp(16), dp(14), dp(16), dp(6));
+        authorCard.setPadding(dp(16), dp(14), dp(16), dp(10));
 
-        TextView authorName = text("BH6TJU", 17, p.text);
-        authorName.setTypeface(null, Typeface.BOLD);
+        TextView authorName = text("BH6TJU", 18, p.accent);
+        authorName.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         authorCard.addView(authorName, new LinearLayout.LayoutParams(-1, -2));
 
         TextView authorNote = text("业余无线电爱好者", 12, p.sub);
         authorNote.setPadding(0, dp(4), 0, dp(8));
         authorCard.addView(authorNote, new LinearLayout.LayoutParams(-1, -2));
-
-        TextView qrz = linkRow("QRZ 主页", "https://www.qrz.com/db/BH6TJU");
-        authorCard.addView(qrz, new LinearLayout.LayoutParams(-1, -2));
 
         TextView mail = textRow("邮箱", "laowangbenzun@qq.com");
         mail.setOnClickListener(new View.OnClickListener() {
@@ -128,8 +138,9 @@ public class AboutActivity extends Activity {
         });
         authorCard.addView(mail, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView built = text("使用 DSH Go 构建", 13, p.sub);
-        built.setPadding(0, dp(10), 0, dp(10));
+        TextView built = text("使用 DeepSeek V4.1 Flash / Kimi K3.2 Flash 构建", 13, p.sub);
+        built.setLineSpacing(dp(2), 1.1f);
+        built.setPadding(0, dp(10), 0, dp(8));
         authorCard.addView(built, new LinearLayout.LayoutParams(-1, -2));
         content.addView(authorCard, new LinearLayout.LayoutParams(-1, -2));
 
@@ -156,22 +167,29 @@ public class AboutActivity extends Activity {
 
     private View entryCard(Changelog.Entry e) {
         LinearLayout c = card();
-        c.setPadding(dp(16), dp(14), dp(16), dp(14));
+        c.setPadding(dp(18), dp(16), dp(18), dp(16));
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        TextView v = text(e.version, 15, p.text);
-        v.setTypeface(null, Typeface.BOLD);
-        row.addView(v, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView d = text(e.date, 12, p.sub);
-        row.addView(d);
+        TextView v = text(e.version, 13.5f, p.accent);
+        v.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        v.setSingleLine(true);
+        v.setBackground(GlassDrawable.tonal(this, p.accentSoft, dp(12)));
+        v.setPadding(dp(10), dp(4), dp(10), dp(4));
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-2, -2);
+        vlp.rightMargin = dp(8);
+        row.addView(v, vlp);
+        View sp = new View(this);
+        row.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
+        TextView d = text(e.date, 11.5f, p.sub);
+        row.addView(d, new LinearLayout.LayoutParams(-2, -2));
         c.addView(row);
 
         for (String item : e.items) {
-            TextView line = text("\u00b7 " + item, 13, p.sub);
-            line.setPadding(0, dp(6), 0, 0);
-            line.setLineSpacing(dp(2), 1f);
+            TextView line = text("\u00b7 " + item, 13, p.text);
+            line.setPadding(0, dp(8), 0, 0);
+            line.setLineSpacing(dp(3), 1.15f);
             c.addView(line);
         }
 
@@ -182,42 +200,22 @@ public class AboutActivity extends Activity {
     }
 
 
-    private TextView linkRow(String label, final String url) {
-        TextView t = textRow(label, url.replace("https://", ""));
-        t.setTextColor(Palette.ACCENT);
-        t.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-                } catch (Exception e) {
-                    Toast.makeText(AboutActivity.this, "没有可打开链接的应用", Toast.LENGTH_SHORT).show();
-                }
-            }
-        });
-        return t;
-    }
-
     private TextView textRow(String label, String value) {
         TextView t = text(label + "  " + value, 14, p.text);
         t.setPadding(0, dp(12), 0, dp(12));
         return t;
     }
     private LinearLayout card() {
-        LinearLayout c = new LinearLayout(this);
-        c.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(p.card);
-        bg.setCornerRadius(dp(16));
-        c.setBackground(bg);
-        return c;
+        return Ui.glassCard(this, p, 24, true);
     }
 
     private String versionName() {
         try {
-            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-        } catch (Exception e) {
-            return Changelog.ALL[0].version;
+            String v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            if (v != null && !v.isEmpty()) return v;
+        } catch (Exception ignored) {
         }
+        return Changelog.ALL[0].version;
     }
 
     private TextView text(String s, float size, int color) {

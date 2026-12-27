@@ -22,7 +22,7 @@ import java.io.FileInputStream;
 import java.io.InputStream;
 
 /** 应用内查看崩溃日志，不再写文件到下载目录。 */
-public class LogActivity extends Activity {
+public class LogActivity extends BasePage {
 
     private Palette p;
     private TextView body;
@@ -31,56 +31,47 @@ public class LogActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         p = new Palette(this);
-        getWindow().setStatusBarColor(p.bg);
-        getWindow().setNavigationBarColor(p.bg);
-        if (android.os.Build.VERSION.SDK_INT >= 23) {
-            int flags = getWindow().getDecorView().getSystemUiVisibility();
-            if (p.dark) flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-            else flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-            getWindow().getDecorView().setSystemUiVisibility(flags);
-        }
+        Ui.applySystemBars(this, p);
+
+        android.widget.FrameLayout rootFrame = new android.widget.FrameLayout(this);
+        AuroraBackdrop aurora = new AuroraBackdrop(this, p);
+        rootFrame.addView(aurora, new android.widget.FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(p.bg);
+        root.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        rootFrame.addView(root, new android.widget.FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(8), dp(6), dp(16), dp(6));
-        TextView back = text("\u2039", 32, p.text);
-        back.setPadding(dp(10), 0, dp(10), 0);
-        back.setClickable(true);
-        back.setOnClickListener(new View.OnClickListener() {
+        header.setPadding(dp(12), dp(10), dp(16), dp(8));
+        View back = Ui.backButton(this, new View.OnClickListener() {
             public void onClick(View v) { finish(); }
         });
-        header.addView(back);
-        TextView title = text("运行日志", 18, p.text);
-        title.setTypeface(null, Typeface.BOLD);
+        header.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        TextView title = text("运行日志", 20, p.text);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1f);
-        tlp.leftMargin = dp(6);
+        tlp.leftMargin = dp(10);
         header.addView(title, tlp);
         root.addView(header);
 
         ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(20), dp(8), dp(20), dp(36));
+        content.setPadding(dp(18), dp(8), dp(18), dp(36));
         sv.addView(content, new LinearLayout.LayoutParams(-1, -2));
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
-        setContentView(root);
+        setContentView(rootFrame);
 
-        TextView tip = text("闪退时会把堆栈记在这里，方便反馈问题。内容只保存在本机，不会上传。",
+        TextView tip = text("闪退时会把崩溃记录（含机型、安卓版本与堆栈）保存在本机，不会自动上传。点「清空日志」会同时删除内部与外部目录的崩溃记录。",
                 13, p.sub);
         tip.setLineSpacing(dp(3), 1f);
         content.addView(tip, new LinearLayout.LayoutParams(-1, -2));
 
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(p.card);
-        bg.setCornerRadius(dp(16));
-        card.setBackground(bg);
+        LinearLayout card = Ui.glassCard(this, p, 22, true);
         card.setPadding(dp(16), dp(14), dp(16), dp(14));
 
         body = text("", 12, p.text);
@@ -95,20 +86,20 @@ public class LogActivity extends Activity {
         LinearLayout tools = new LinearLayout(this);
         tools.setOrientation(LinearLayout.HORIZONTAL);
         tools.setPadding(0, dp(14), 0, 0);
-        TextView copy = text("复制日志", 13, Palette.ACCENT);
-        copy.setPadding(dp(2), dp(8), dp(18), dp(8));
-        copy.setClickable(true);
+        TextView copy = Ui.tonalButton(this, p, "复制日志");
+        LinearLayout.LayoutParams clp1 = new LinearLayout.LayoutParams(-2, dp(38));
+        clp1.rightMargin = dp(10);
         copy.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { copyLog(); }
         });
-        tools.addView(copy);
-        TextView clear = text("清空日志", 13, p.sub);
-        clear.setPadding(dp(2), dp(8), dp(18), dp(8));
-        clear.setClickable(true);
+        tools.addView(copy, clp1);
+        TextView clear = Ui.tonalButton(this, p, "清空日志");
+        clear.setTextColor(p.danger);
+        clear.setBackground(GlassDrawable.tonal(this, 0x18E5484D, dp(20)).asGlass());
         clear.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { confirmClear(); }
         });
-        tools.addView(clear);
+        tools.addView(clear, new LinearLayout.LayoutParams(-2, dp(38)));
         content.addView(tools, new LinearLayout.LayoutParams(-1, -2));
 
         refresh();
@@ -116,6 +107,17 @@ public class LogActivity extends Activity {
 
     private File logFile() {
         return new File(getFilesDir(), "crash-log.txt");
+    }
+
+    private File extLogFile() {
+        File dir = getExternalFilesDir(null);
+        return dir == null ? null : new File(dir, "crash-log.txt");
+    }
+
+    void clearAllLogs() {
+        logFile().delete();
+        File ext = extLogFile();
+        if (ext != null) ext.delete();
     }
 
     private void refresh() {
@@ -154,12 +156,12 @@ public class LogActivity extends Activity {
     }
 
     private void confirmClear() {
-        new AlertDialog.Builder(this)
+        Ui.dialog(this)
                 .setTitle("清空运行日志")
-                .setMessage("只会删掉这份崩溃记录，卡片数据不受影响。")
+                .setMessage("将同时删除本机内部与外部存储目录中的崩溃记录，卡片数据不受影响。")
                 .setPositiveButton("清空", new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int w) {
-                        logFile().delete();
+                        clearAllLogs();
                         refresh();
                     }
                 })

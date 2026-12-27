@@ -103,7 +103,11 @@ if [ -f "$KS" ]; then
   apksigner sign --ks "$KS" --ks-pass "pass:$KS_PASS" --ks-key-alias "$KS_ALIAS" \
     --key-pass "pass:$KS_KEY_PASS" --out "$APK_OUT" build/app-aligned.apk
 else
-  echo "未找到 keystore/release.jks，使用本地固定调试签名（keystore/debug.keystore，可重复覆盖安装）"
+  if [ "$QSL_DEBUG" = "1" ]; then
+    echo "已指定 QSL_DEBUG=1，使用固定调试签名（keystore/debug.keystore，可重复覆盖安装测试包）"
+  else
+    echo "未找到正式密钥库，使用本地固定调试签名（keystore/debug.keystore，可重复覆盖安装）"
+  fi
   mkdir -p keystore
   DBG_KS=keystore/debug.keystore
   if [ ! -f "$DBG_KS" ]; then

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.QslCard" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:colorAccent">#2E7BF6</item>
+        <item name="android:colorPrimary">#2E7BF6</item>
+        <item name="android:colorPrimaryDark">#2E7BF6</item>
+        <item name="android:colorControlActivated">#2E7BF6</item>
+        <item name="android:colorControlHighlight">#242E7BF6</item>
+        <item name="android:windowBackground">@color/qsl_window_bg</item>
+        <item name="android:statusBarColor">@color/qsl_window_bg</item>
+        <item name="android:navigationBarColor">@color/qsl_window_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowAnimationStyle">@style/QslWindowAnimation</item>
+    </style>
+
+    <style name="Theme.QslCard.Viewer" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:colorAccent">#4C94FF</item>
+        <item name="android:windowBackground">#08090D</item>
+        <item name="android:windowAnimationStyle">@style/QslWindowAnimation</item>
+    </style>
+
+    <style name="QslWindowAnimation" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/hyper_open_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/hyper_open_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/hyper_back_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/hyper_back_out</item>
+    </style>
+
+    <style name="QslDialogTheme" parent="@android:style/Theme.DeviceDefault.Light.Dialog.Alert">
+        <item name="android:colorAccent">#1B66DE</item>
+        <item name="android:colorControlActivated">#1B66DE</item>
+        <item name="android:colorControlNormal">#8A93A6</item>
+        <item name="android:colorControlHighlight">#241B66DE</item>
+        <item name="android:windowAnimationStyle">@style/QslDialogWindowAnim</item>
+    </style>
+
+    <style name="QslDialogWindowAnim" parent="@android:style/Animation.Dialog">
+        <item name="android:windowEnterAnimation">@anim/hyper_dialog_fade_in</item>
+        <item name="android:windowExitAnimation">@anim/hyper_fade_out_quick</item>
+    </style>
+    <style name="QslThemeSwitchWindowAnim" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/theme_switch_fade_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/theme_switch_fade_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/theme_switch_fade_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/theme_switch_fade_out</item>
+    </style>
+</resources>

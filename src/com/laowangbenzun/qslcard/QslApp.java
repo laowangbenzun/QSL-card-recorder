@@ -45,20 +45,34 @@ public class QslApp extends Application {
         String text = sw.toString();
 
         try {
-            FileOutputStream fos = new FileOutputStream(new File(getFilesDir(), "crash-log.txt"), true);
-            fos.write(text.getBytes("UTF-8"));
-            fos.close();
+            appendLogCapped(new File(getFilesDir(), "crash-log.txt"), text);
         } catch (Throwable ignored) {
         }
-        // 外部目录只留一份给开发者排查，不再写进下载目录。
+        // 外部应用专属目录保留一份方便拷出反馈，「清空日志」会同步删除两份。
         try {
             File dir = getExternalFilesDir(null);
             if (dir != null) {
-                FileOutputStream fos = new FileOutputStream(new File(dir, "crash-log.txt"), true);
-                fos.write(text.getBytes("UTF-8"));
-                fos.close();
+                appendLogCapped(new File(dir, "crash-log.txt"), text);
             }
         } catch (Throwable ignored) {
+        }
+    }
+
+    private static final long MAX_LOG_BYTES = 512L * 1024L;
+
+    static void appendLogCapped(File f, String text) throws java.io.IOException {
+        File parent = f.getParentFile();
+        if (parent != null && !parent.exists()) parent.mkdirs();
+        byte[] bytes = text.getBytes("UTF-8");
+        boolean append = !(f.exists() && f.length() > MAX_LOG_BYTES);
+        if (!append) {
+            bytes = ("（早期崩溃日志超过 512KB，已自动截断重写）\n" + text).getBytes("UTF-8");
+        }
+        FileOutputStream fos = new FileOutputStream(f, append);
+        try {
+            fos.write(bytes);
+        } finally {
+            fos.close();
         }
     }
 

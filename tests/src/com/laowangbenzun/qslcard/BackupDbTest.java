@@ -53,6 +53,7 @@ public class BackupDbTest {
 
     private void clearDb() {
         db.getWritableDatabase().delete("cards", null, null);
+        db.getWritableDatabase().delete("card_qsos", null, null);
     }
 
     private static void deleteFiles(File dir) {
@@ -323,21 +324,110 @@ public class BackupDbTest {
     }
 
     @Test
-    public void testDedupeOutgoingPreservesSharedPhotoAndUnionStatus() throws Exception {
-        File f = makePhoto("shared-dedupe.jpg", "SHARED");
+    public void testSameCallsignCardsAreFullyIndependent() throws Exception {
         QslCard o1 = new QslCard();
-        o1.type = 1; o1.callsign = "BH6DUP"; o1.sent = true; o1.done = false;
-        o1.frontPath = f.getAbsolutePath();
-        db.insert(o1);
+        o1.type = 1; o1.callsign = "BH6IND"; o1.band = "20m"; o1.sent = true; o1.done = false;
+        o1.date = 1767225600000L;
+        long id1 = db.insert(o1);
         QslCard o2 = new QslCard();
-        o2.type = 1; o2.callsign = "bh6dup"; o2.sent = true; o2.done = true;
-        db.insert(o2);
+        o2.type = 1; o2.callsign = "bh6ind"; o2.band = "40m"; o2.sent = true; o2.done = true;
+        o2.date = 1767312000000L;
+        long id2 = db.insert(o2);
 
-        int merged = db.dedupeOutgoing();
-        assertEquals(1, merged);
-        List<QslCard> all = db.all();
-        assertEquals(1, all.size());
-        assertTrue(all.get(0).done && all.get(0).sent);
+        assertTrue("同呼号去卡必须允许独立存在多条", id1 > 0 && id2 > 0 && id1 != id2);
+        assertEquals(2, db.all().size());
+        QslCard r1 = db.get(id1), r2 = db.get(id2);
+        assertEquals("20m", r1.band);
+        assertFalse(r1.done);
+        assertEquals("40m", r2.band);
+        assertTrue(r2.done);
+
+        db.delete(id1);
+        assertNull(db.get(id1));
+        assertNotNull("删除一条去卡绝不能影响同呼号另一条", db.get(id2));
+    }
+
+    @Test
+    public void testSetDoneKeepsOriginalSentAt() {
+        QslCard o = new QslCard();
+        o.type = 1; o.callsign = "BH6KEEP"; o.sent = true; o.done = false;
+        long past = System.currentTimeMillis() - 15L * 86400_000L;
+        o.sentAt = past;
+        long id = db.insert(o);
+        long stored = db.get(id).sentAt;
+
+        db.setDone(id, true);
+        QslCard after = db.get(id);
+        assertTrue(after.done && after.sent);
+        assertEquals("标为已回卡不能覆盖原寄出时间 sentAt", stored, after.sentAt);
+    }
+
+    @Test
+    public void testIsSameQsoMatchingRulesIncludingUtcMidnight() {
+        java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US);
+        df.setLenient(false);
+        try {
+            long d5 = df.parse("2025-12-05").getTime();
+            long d6 = df.parse("2025-12-06").getTime();
+            QslCard a = new QslCard();
+            a.callsign = "JA1ABC"; a.band = "20m"; a.date = d5; a.timeOn = "23:50";
+            QslCard b = new QslCard();
+            b.callsign = "ja1abc"; b.band = "20m"; b.date = d6; b.timeOn = "00:10";
+            assertTrue("跨 UTC 午夜仅差 20 分钟应视为同一次通联", QslDb.isSameQso(a, b));
+
+            b.timeOn = "01:00";
+            assertFalse("相差超过 30 分钟不是同一次通联", QslDb.isSameQso(a, b));
+
+            b.timeOn = "23:55"; b.band = "40m";
+            assertFalse("同时间不同波段不算同一次通联", QslDb.isSameQso(a, b));
+
+            QslCard c1 = new QslCard();
+            c1.callsign = "BG1T"; c1.band = "20m"; c1.date = d5; c1.timeOn = "";
+            QslCard c2 = new QslCard();
+            c2.callsign = "bg1t"; c2.band = "20m"; c2.date = d5; c2.timeOn = "";
+            assertTrue("都没填 UTC 时间时按同一天匹配", QslDb.isSameQso(c1, c2));
+            c2.date = d6;
+            assertFalse("都没填时间时不同日期不应误合并", QslDb.isSameQso(c1, c2));
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    @Test
+    public void testRoundTripPreservesAllNewQsoFields() throws Exception {
+        QslCard in = new QslCard();
+        in.callsign = "BA7NEW";
+        in.type = 0;
+        in.band = "20m"; in.mode = "SSB"; in.submode = "USB"; in.freq = "14.270";
+        in.date = 1764950400000L;
+        in.timeOn = "08:05";
+        in.rstSent = "59";
+        in.rstRcvd = "-12";
+        in.gridsquare = "OL23AB";
+        in.qth = "武汉, 湖北";
+        in.myCallsign = "BH6TJU/P";
+        in.myGrid = "PM04AA";
+        in.power = "25";
+        in.notes = "测试新字段往返";
+        long id = db.insert(in);
+        in = db.get(id);
+
+        File zip = new File(ctx.getCacheDir(), "qso-fields.zip");
+        assertTrue(Backup.export(ctx, db, Uri.fromFile(zip)).startsWith("ok:"));
+        clearDb();
+        assertTrue(Backup.restore(ctx, db, Uri.fromFile(zip)).startsWith("ok:"));
+
+        QslCard r = db.get(id);
+        assertNotNull(r);
+        assertEquals("08:05", r.timeOn);
+        assertEquals("59", r.rstSent);
+        assertEquals("-12", r.rstRcvd);
+        assertEquals("OL23AB", r.gridsquare);
+        assertEquals("武汉, 湖北", r.qth);
+        assertEquals("BH6TJU/P", r.myCallsign);
+        assertEquals("PM04AA", r.myGrid);
+        assertEquals("USB", r.submode);
+        assertEquals("25", r.power);
     }
 
     @Test
@@ -381,7 +471,7 @@ public class BackupDbTest {
         old.close();
 
         db = QslDb.get(ctx);
-        assertEquals(7, db.getWritableDatabase().getVersion());
+        assertEquals(9, db.getWritableDatabase().getVersion());
         List<QslCard> all = db.all();
         assertEquals(1, all.size());
         QslCard k = all.get(0);
@@ -394,5 +484,58 @@ public class BackupDbTest {
         assertFalse(k.done);
         assertEquals("", k.contact);
         assertEquals(0L, k.sentAt);
+        assertEquals("老数据升级后 timeOn 必须为空，不能伪造 00:00", "", k.timeOn);
+        assertEquals("", k.rstSent);
+        assertEquals("", k.gridsquare);
+    }
+
+    @Test
+    public void testUpgradeFromV7ToV8KeepsDataAndBlankTime() throws Exception {
+        clearDb();
+        db.close();
+        resetSingleton();
+        File dbFile = ctx.getDatabasePath("qsl.db");
+        dbFile.getParentFile().mkdirs();
+        dbFile.delete();
+        SQLiteDatabase old = SQLiteDatabase.openOrCreateDatabase(dbFile, null);
+        old.execSQL("CREATE TABLE cards (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                "callsign TEXT NOT NULL DEFAULT '', " +
+                "band TEXT NOT NULL DEFAULT '', " +
+                "mode TEXT NOT NULL DEFAULT '', " +
+                "freq TEXT NOT NULL DEFAULT '', " +
+                "category TEXT NOT NULL DEFAULT '', " +
+                "done INTEGER NOT NULL DEFAULT 0, " +
+                "sent INTEGER NOT NULL DEFAULT 0, " +
+                "sent_at INTEGER NOT NULL DEFAULT 0, " +
+                "date INTEGER NOT NULL DEFAULT 0, " +
+                "type INTEGER NOT NULL DEFAULT 0, " +
+                "contact_type TEXT NOT NULL DEFAULT '', " +
+                "contact TEXT NOT NULL DEFAULT '', " +
+                "notes TEXT NOT NULL DEFAULT '', " +
+                "front TEXT, back TEXT, " +
+                "created INTEGER NOT NULL DEFAULT 0, " +
+                "updated INTEGER NOT NULL DEFAULT 0)");
+        old.execSQL("INSERT INTO cards (callsign, band, mode, freq, sent, sent_at, date, type, notes) VALUES " +
+                "('BA1V7', '40m', 'CW', '7.030', 1, 1700000000000, 1700000000000, 1, 'from v7')");
+        old.setVersion(7);
+        old.close();
+
+        db = QslDb.get(ctx);
+        assertEquals(9, db.getWritableDatabase().getVersion());
+        List<QslCard> all = db.all();
+        assertEquals(1, all.size());
+        QslCard k = all.get(0);
+        assertEquals("BA1V7", k.callsign);
+        assertEquals("40m", k.band);
+        assertEquals("7.030", k.freq);
+        assertEquals("from v7", k.notes);
+        assertTrue(k.sent);
+        assertEquals(1700000000000L, k.sentAt);
+        assertEquals("", k.timeOn);
+        assertEquals("", k.rstSent);
+        assertEquals("", k.rstRcvd);
+        assertEquals("", k.qth);
+        assertEquals("", k.myCallsign);
     }
 }

@@ -36,6 +36,22 @@ public final class Defaults {
         prefs(c).edit().putString("freq", v).apply();
     }
 
+    public static String stationCallsign(Context c) {
+        return prefs(c).getString("station_callsign", "");
+    }
+
+    public static void setStationCallsign(Context c, String v) {
+        prefs(c).edit().putString("station_callsign", v == null ? "" : v.trim().toUpperCase(java.util.Locale.US)).apply();
+    }
+
+    public static String myGrid(Context c) {
+        return prefs(c).getString("my_grid", "");
+    }
+
+    public static void setMyGrid(Context c, String v) {
+        prefs(c).edit().putString("my_grid", v == null ? "" : v.trim()).apply();
+    }
+
     private static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("defaults", Context.MODE_PRIVATE);
     }
