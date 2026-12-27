@@ -1,132 +1,226 @@
 # QSL Card Recorder
 
-A **QSL card album** for amateur radio operators. Keep callsigns, contact dates, bands, modes, frequencies and photos of both card sides, and track which cards you still need to send and which reply cards you are waiting for.
+A **QSL card album and QSO log companion** for amateur radio operators. Keep callsigns, UTC dates/times, bands, modes, frequencies, RST reports, grid locators and photos of both card sides — and track which cards you still need to mail and which reply cards you are waiting for.
 
 English | [简体中文](README.md)
 
-- Everything stays on the phone: **no network, no uploads, no accounts, no ads**
-- Incoming and outgoing cards are managed separately, with clear sent / replied states
-- Backup and restore: one zip carries all card data and photos
+[![Release](https://img.shields.io/badge/Release-2.0-blue)](https://github.com/laowangbenzun/QSL-card-recorder/releases/tag/v2.0) [![Android](https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-green)](https://github.com/laowangbenzun/QSL-card-recorder/releases/latest) [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-> The icon and interface are built around QSL cards, radio waves and callsigns, with light and dark themes.
+- **Fully offline, zero permissions declared**: `AndroidManifest.xml` declares **no `<uses-permission>` at all** — no Internet, camera or storage permissions requested. No accounts, no ads, no third-party analytics SDKs; everything stays in the app's private directory.
+- **Separate incoming & outgoing tracking**: links incoming and outgoing cards by **the same individual QSO**, never by blindly merging a whole callsign.
+- **Multi-QSO cards (合卡)**: one physical QSL card can confirm multiple QSOs (`合卡×N`). Status is managed per physical card; ADIF export expands each QSO into its own record.
+- **Standard ADIF import / export**: ADIF 3.1.4 (`.adi`) interchange with desktop loggers such as Log4OM, HRD and N1MM+.
+- **Safe backup & restore**: one zip carries cards, extra QSO details and photos, with validation, automatic pre-import safety backup and transactional rollback. Backward compatible with 1.0 / 1.0.1 backups.
+- **HyperOS 4-inspired frosted-glass UI**: independent dark-mode switch (system / light / dark), horizontal swipe between tabs, spring-driven motion and real backdrop blur.
 
-Repository: `QSL-card-recorder`.
+> **Note on UI language:** the app's user interface is currently **Chinese** (Simplified). Menu names below include the Chinese labels in parentheses so you can find them on screen.
+
+**Latest stable release: 2.0 (versionCode 49)** → [Download QSL Card Recorder 2.0](https://github.com/laowangbenzun/QSL-card-recorder/releases/tag/v2.0) (asset label: `QSL卡片记录 2.0 正式版`, file: `QSL-Card-Recorder-2.0.apk`) ｜ [All releases](../../releases) ｜ [Changelog (中文)](CHANGELOG.md)
+
+## What's new in 2.0
+
+- **Multi-QSO cards**: attach extra confirmed QSOs to a single physical card. List badges show `合卡×N`, band/mode filters also match extra details, and ADIF export writes every QSO separately.
+- **ADIF log import & export**: standard ADIF 3.1.4 with scope selection, three import direction modes, and duplicate-safe field completion.
+- **Fuller QSO fields**: UTC `timeOn`, `RST_SENT` / `RST_RCVD`, Maidenhead grid (4/6/8-character validation), QTH, station callsign (`MY_CALLSIGN` tag), my grid, submode and TX power — plus automatic frequency ↔ band linking.
+- **Exact per-QSO incoming→outgoing linkage**: saving a new incoming card (or adding a front photo to one) updates only the matching QSO's outgoing card, never other contacts with the same callsign.
+- **HyperOS 4-inspired visuals & motion**: frosted glass cards with off-screen Gaussian backdrop blur, ambient aurora light pool, touch-following light, spring transitions and horizontal tab swiping.
+- **Dark-mode switch**: **Settings (设置) → Appearance (外观) → Theme (外观主题)** offers System / Light / Dark.
+- **UX polish**: dismissing the soft keyboard exits search mode automatically (no manual "Cancel" tap); a top-right **ⓘ** button in the full-screen photo viewer opens an **Image details (图片详情)** data sheet; saving a card pops a **"Saved successfully" (保存成功)** Toast.
+- **Privacy & license alignment**: zero-permission transparency, dual-location crash-log clearing with a 512 KB cap, in-app agreement viewer at any time, GPLv3-aligned IP/name clause, and release-only in-app changelog (test build logs archived separately in `CHANGELOG-TEST.md`).
+
+> Upgrading from a 1.x release shows the **2.0 Welcome screen** automatically once after agreement confirmation. You can reopen it anytime via the banner at the top of Settings or **About (关于) → 2.0 新特性一览**.
 
 ## What it solves
 
-Once paper QSL cards pile up, the usual questions are: whose reply card has not arrived yet, which card has already been mailed, which cards are not photographed, and whether the same callsign has been recorded several times. This app puts those answers in one place:
+Once paper QSL cards pile up, the usual questions are: whose reply has not arrived yet, which card has already been mailed, which cards are still not photographed, how to record one card that confirms several QSOs, and how to move QSO logs between your phone and desktop logger. This app brings them together:
 
-- **Incoming (来卡)**: cards others sent you, with photos and fields
-- **Outgoing (去卡)**: cards you send, tracked by "mailed?" and "replied?"
-- The two lists are linked by callsign and can update each other's state
+- **Incoming (来卡)**: cards others sent you — photos and contact fields
+- **Outgoing (去卡)**: cards you mail — tracked as To send / Awaiting reply / Replied
+- **Linked per QSO, not per callsign**: multiple contacts with the same station on different days or bands stay independent
 
 ## Quick start
 
 ### Install
 
-Download the latest APK from [Releases](../../releases) (use the exact file name listed there; local source builds produce `build/QSL卡片记录-<version>.apk`).
+Download the release APK from [Releases](../../releases). The recommended current build is **[QSL 卡片记录 2.0](https://github.com/laowangbenzun/QSL-card-recorder/releases/tag/v2.0)** (`QSL-Card-Recorder-2.0.apk`). Building from source locally produces `build/QSL卡片记录-<version>.apk`.
 
-- Requires Android 7.0 (API 24) or newer
-- The first launch asks you to accept the user agreement; you can revoke it later via "Settings → Other → Revoke agreement"
-- Upgrading over an existing install keeps data; uninstalling deletes every card and photo, so export a backup first
+- **Requirement**: Android 7.0 (API 24) or newer.
+- **Upgrading from an official 1.0 / 1.0.1 release**: signed with the same official certificate, so 2.0 installs directly over it without data loss.
+- **Debug-signed test builds vs official builds**: test APKs built with a local debug keystore cannot directly overwrite an official-signed install (or vice versa). Export a backup zip first, uninstall, install the new APK and import the zip.
+- **Agreement**: first launch requires accepting the User Agreement & Privacy Policy. Upgrading to 2.0 re-confirms once because the policy text was updated (`Consent.VERSION = 3`). Later you can read it anytime via **Settings (设置) → Other (其他) → 用户协议与隐私政策** without changing consent, or revoke it via **撤回同意用户协议**.
+- **Uninstall wipes data**: all records live in private app storage; export a backup before uninstalling.
 
-### Three tabs
+### Three tabs (swipeable left/right)
+
+The bottom bar has **Incoming (来卡)**, **Outgoing (去卡)** and **Settings (设置)**. Switch by tapping a tab or swiping horizontally across the page content.
 
 | Tab | Purpose |
 | --- | --- |
-| Incoming | Cards you received: photos, fields, details |
-| Outgoing | Mailing list: To send / Awaiting reply / Replied |
-| Settings | Defaults for new cards, backups, logs, agreement, about |
+| Incoming (来卡) | Received cards: photos, QSO fields, extra QSO details |
+| Outgoing (去卡) | Mailing checklist: To send / Awaiting reply / Replied, 30-day reminder |
+| Settings (设置) | 2.0 highlights banner, theme, new-card defaults, backup & ADIF, runtime logs, agreement, about |
 
-### Adding an incoming card
+### Adding an incoming card & linkage rules
 
-Tap **+** at the bottom right, fill in callsign, date, band and mode, add photos if you like, then tap "Save".
+Tap **+** at the bottom right, fill in callsign, UTC date, UTC time, band/frequency, mode, RST, etc., add front/back photos if you like, and tap **Save (保存)** at the top right. A **"保存成功" (Saved successfully)** Toast is shown.
+
+Saving a **new** incoming card — or adding a **front photo** to an existing one that previously had none — links to the outgoing list strictly by **"the same QSO"**:
 
 ```mermaid
 flowchart TD
-    A[Create an incoming card and save] --> B[An outgoing card with the same callsign appears]
-    B --> C{Sent yet?}
-    C -- Not yet --> D[To send]
-    C -- Sent --> E[Awaiting reply]
-    D --> E
-    E --> F{Reply received}
-    F -- Mark replied manually --> G[Done]
-    F -- Add photos to the incoming card --> G
+    A["Save new incoming card / add front photo"] --> B{"Matching QSO already in Outgoing?"}
+    B -- "Unreplied outgoing for this QSO" --> C["Mark that outgoing card Replied (keep original sent time)"]
+    B -- "Already recorded and replied" --> D["Do not create a duplicate"]
+    B -- "No outgoing record for this QSO" --> E["Create a separate To-send outgoing card with full QSO fields & extra details"]
 ```
 
-A few rules:
+Key rules (different from the old 1.0 behavior):
 
-- Saving a new incoming card creates an outgoing card in "To send" if that callsign has none; existing ones are not duplicated
-- Adding photos to an incoming card, or marking it replied, updates the outgoing card for the same callsign
-- Marking the outgoing card replied does not change the incoming card; add its photos separately
+- **What counts as "the same QSO" (`isSameQso`)**: same callsign (case-insensitive) **and** (if both specify a band, bands match) **and** (if both specify UTC time, UTC instants differ by **30 minutes or less**; if either lacks UTC time, UTC dates must be the same). Matching checks both the card's primary QSO and its extra QSO details.
+- **No broad callsign merging**: two contacts with the same callsign on different dates, far-apart times (>30 min when times are given), or different bands are treated as separate QSOs and never disturb each other.
+- **No reverse linkage**: manually marking an outgoing card Replied does not modify the incoming card.
+- **ADIF import never auto-creates the other direction**: bulk-importing logs will not spawn empty outgoing cards from incoming QSOs.
 
 ### Card fields
 
 | Field | Notes |
 | --- | --- |
-| Callsign | Uppercased on save; the same callsign may have several incoming cards (one per QSO) |
-| QSO date | Picked from a calendar |
-| Band / mode | Band is free text, mode is picked from a list and can be customized |
-| Frequency | MHz, optional |
-| Category | `OUR QSL`, `YOUR QSL`, `SWL REPORT`, `EYEBALL QSO`, custom, or empty |
-| Contact | Pick a type first (phone / WeChat / QQ / email / other), then enter the value |
-| Notes | Anything about the card style or reply status |
+| Callsign | Uppercased on save (suffixes like `/P`, `/M` supported); multiple cards per callsign allowed |
+| QSO date (UTC) | Calendar picker, stored as UTC calendar date |
+| UTC time | `HH:mm` 24-hour format; blank means unknown — **never defaults to `00:00`**; detail view shows a local-time hint |
+| Band / frequency | Frequency in MHz (e.g. `14.270`), optional. **Frequency → band auto-linking** recognizes ham bands as you type and re-syncs on save; band can also be edited manually |
+| Mode / submode | Mode picked from list or custom (SSB, CW, FT8, RTTY…); submode stores detail (e.g. USB / LSB). In ADIF, `USB`/`LSB` are normalized to `MODE=SSB` + `SUBMODE` |
+| RST sent / received | Signal reports such as `59` (phone), `599` (CW) or `-12` (FT8) |
+| Grid (theirs) | Maidenhead locator, **4 / 6 / 8 characters** (e.g. `OL23`, `OL23AB`), uppercased and validated |
+| QTH | Free-text location of the other station |
+| My callsign / my grid | Station callsign used for this QSO (e.g. `BH6TJU`, `BH6TJU/P` portable) and my grid, handy for portable/multi-call operation and ADIF export |
+| TX power | Watts, positive number (e.g. `5`, `50`), optional |
+| Category | `OUR QSL`, `YOUR QSL`, `SWL REPORT`, `EYEBALL QSO`, custom or blank |
+| Contact | Type (phone / WeChat / QQ / email / other) plus value |
+| Notes | Free text (card style, reply status, story); exported to ADIF `COMMENT` |
+| Photos | Front and back photos, compressed to 1600 px long edge and stored privately |
+
+### Multi-QSO cards (one card confirming several QSOs)
+
+When one physical card confirms several QSOs (or your outgoing reply confirms theirs), keep them in **one combined card**:
+
+- **Structure**: the card row stores the 1st (primary) QSO; extra confirmed QSOs (band, mode, submode, frequency, date, UTC time, RSTs, grid, power) are stored in the `card_qsos` child table. The list shows a **`合卡×N`** badge.
+- **Filtering**: band and mode filters match cards whose primary QSO **or any extra detail** matches.
+- **State per physical card**: outgoing reply status and sent timestamp belong to the whole physical card (noted on the detail screen).
+- **Full ADIF fidelity**: exporting ADIF writes the primary QSO and every extra detail as **separate `<EOR>` records**.
+
+Two ways to create them:
+
+1. **Edit details directly**: open Create / Edit Card and use **"其它确认的通联（多 QSO 合卡）"** to add, edit or remove QSO #2..N.
+2. **Batch merge on the main screen**: enter multi-select (long-press or "多选"), select at least **2 cards with the same callsign and the same direction**, then pick **"合并为合卡（同呼号同方向）"**:
+   - Only same-callsign, same-direction cards (all incoming or all outgoing) can be merged.
+   - The primary card keeps its ID, primary QSO and photos; if it lacks a front or back photo, a non-empty one from another card is borrowed.
+   - Other cards' primary QSOs and extra details are appended (deduplicated) into the primary card's extra details, and their old rows are deleted inside one transaction.
+   - When merging outgoing cards: `sent` and `done` flags are OR-ed together, and the **earliest** sent timestamp is kept so the 30-day reminder clock never resets.
+   - **Strict photo safety**: if any other card holds a photo that would not remain referenced after the merge ("different photo"), the whole merge **aborts and rolls back inside the transaction** with a prompt to consolidate photos first — no photo is silently lost.
+
+### ADIF import & export
+
+Found under **Settings (设置) → Data (数据)**:
+
+- **Export ADIF（导出 ADIF，.adi）**
+  - Scope: `全部卡片（来卡 + 去卡）` (All), `仅来卡` (Incoming only), or `仅去卡` (Outgoing only).
+  - Saves via Android's Storage Access Framework (`ACTION_CREATE_DOCUMENT`) as standard **ADIF 3.1.4** (`ADIF_VER=3.1.4`, `PROGRAMID=QSLCardRecorder`, `PROGRAMVERSION=2.0`), ready to import into **Log4OM, HRD, N1MM+**, etc.
+  - Field mapping: `CALL`, `QSO_DATE` (`yyyyMMdd`), `TIME_ON` (`HHmm`), `BAND`, `FREQ`, `MODE` / `SUBMODE` (`USB`/`LSB` → `MODE=SSB` + `SUBMODE`), `RST_SENT`, `RST_RCVD`, `GRIDSQUARE`, `MY_GRIDSQUARE`, `QTH`, `MY_CALLSIGN` (station callsign tag written by this app), `TX_PWR`, `COMMENT`.
+  - QSL states use the paper-card medium (`QSL_*_VIA=CARD`): received incoming card → `QSL_RCVD=Y`; replied outgoing card → `QSL_RCVD=Y`; mailed outgoing card → `QSL_SENT=Y` plus `QSLSDATE`; unmailed → `QSL_SENT=Q`. An app-specific tag `APP_QSLCR_CARDTYPE` (`IN`/`OUT`) also records direction.
+  - Multi-QSO cards expand to individual `<EOR>` records. Records without UTC time are kept and counted in a post-export notice.
+- **Import ADIF（导入 ADIF，.adi / .adif）**
+  - Parses first and shows a preview summary (including how many malformed records were ignored), then offers three radio options:
+    1. **Auto by QSL flags (default)**: `QSL_RCVD=Y` → incoming; `QSL_SENT=Y` or `Q` → outgoing; records with no QSL flag are skipped.
+    2. **All as incoming cards**.
+    3. **All as outgoing cards**: `QSL_SENT=Y` → mailed, `QSL_RCVD=Y` → replied, everything else → To send.
+  - **Deduplication & safety**: records are matched only by the **same-QSO rule** above (against both primary and extra QSOs). Existing cards are **only filled where fields are empty** — **no merging by callsign, never overwrites photos or sent timestamps, never reverts a replied card back to unreplied, and never creates cards in the opposite direction**. If `MY_CALLSIGN` or `MY_GRIDSQUARE` is absent, your configured default station callsign / grid from Settings is filled in. Everything runs in a single SQLite transaction.
 
 ### Sending and replies
 
 Outgoing cards have three states, changed by tapping a card or through batch mode:
 
-| State | Meaning |
+| State (中文界面) | Meaning |
 | --- | --- |
-| To send | Not mailed yet |
-| Awaiting reply | Mailed, waiting for the reply card |
-| Replied | Reply card received |
+| 待寄出 (To send) | Not mailed yet (and reply not received) |
+| 待回卡 (Awaiting reply) | Mailed, waiting for the reply card |
+| 已回卡 (Replied) | Reply card received |
 
-If an outgoing card has been in "Awaiting reply" for 30 days, the app reminds you once a day when opened.
+If an outgoing card stays unreplied for 30 days after mailing, the app reminds you once per day on launch (anchored to the exact `sent_at` timestamp).
 
 ### Search, filters, batch
 
-- Search covers callsign, notes and category
-- The filter bar filters by band, mode, category and state; options only list values that exist in the current tab
-- Sort by date ascending / descending or by callsign
-- Long-press a card or tap "Multi-select" for batch delete, batch category or batch reply state
+- Search covers callsign, notes and category. **When the soft keyboard hides and the search field no longer has focus, search mode exits automatically.**
+- Filters cover band, mode, category and status, listing only values present in the current tab (band/mode filters include extra QSO details).
+- Sort by date ascending / descending or callsign.
+- Batch mode (long-press or "多选"): select all, **merge into multi-QSO card**, change category, change status (outgoing only), delete.
+
+### Theme, viewer & visual polish
+
+- **Dark-mode switch**: **Settings (设置) → Appearance (外观)** offers System / Light / Dark segmented controls, persisted and applied with a smooth refresh while staying on the same settings scroll position.
+- **Frosted glass & motion**: low-resolution off-screen real Gaussian backdrop blur, ambient breathing light pool, damped touch light tracking and spring animations.
+- **Full-screen viewer details**: tap a photo in card details to view full-screen, then tap the **ⓘ** button at the top right to open **图片详情 (Image details)** — file name, dimensions in pixels (with megapixel count), file size, image format, aspect ratio and linked card fields. Multi-photo entries show `index / total` in the dialog title.
 
 ### Backup and restore
-"Settings → Data → Export backup" writes a zip wherever you choose. "Import backup" is an overwrite restore with a confirmation dialog.
+
+In **Settings (设置) → Data (数据)**, **Export backup (导出备份)** writes a zip to a location you choose via SAF. **Import backup (导入备份)** is an overwrite restore guarded by a confirmation dialog. Separate entries exist for automatic backup and exporting the last pre-import safety copy.
 
 Restore protects existing data in three steps:
 
-1. **Extract and validate first**: checks zip integrity, CSV headers (`callsign` required), blank callsigns, duplicate record IDs, path safety and size limits. Invalid backups abort before touching anything.
-2. **Automatic safety backup**: if you currently have cards, everything is first exported to `files/safety-backup/last-import-safety.zip`. If that fails, the import is cancelled. After a successful import, export that pre-import copy via "Settings → Data → Export last pre-import automatic backup" or from the import result dialog.
-3. **Atomic swap with rollback**: the current photo directory is renamed aside before new photos are copied and records are written inside a single SQLite transaction. Any failure rolls the old photo directory back, leaving original cards and photos intact.
+1. **Extract and validate first**: checks zip integrity, CSV headers (`callsign` required), blank callsigns, duplicate record IDs, extra-QSO references, path safety and size limits. Invalid backups abort before touching anything.
+2. **Automatic safety backup**: if you currently have cards, everything is first exported to `files/safety-backup/last-import-safety.zip`. If that fails, import is cancelled. After a successful import you can export this pre-import snapshot separately.
+3. **Atomic swap with rollback**: the current photo directory is renamed aside before new photos are written and all cards plus extra QSO details are written in one SQLite transaction. Any failure rolls back both database and photo directory.
 
 Empty backups (0 cards) are rejected to prevent accidental wiping.
 
-## Where the data lives
-Everything lives in the app-private directory (`/data/data/com.laowangbenzun.qslcard/`) and is deleted on uninstall:
+## Data location, permissions & privacy
 
-- `databases/qsl.db`: card fields
-- `files/cards/`: full-size photos (compressed to 1600px long edge on import)
-- `files/safety-backup/last-import-safety.zip`: the most recent automatic pre-import safety backup (latest one only, not included in exported backups)
-- `cache/thumbs/`: list thumbnails
+All business data lives in the app's private directory (`/data/data/com.laowangbenzun.qslcard/`) and is deleted on uninstall:
 
-Backup zip layout:
+- `databases/qsl.db`: `cards` table and `card_qsos` extra-details table
+- `files/cards/`: full-size photos (1600 px long edge on import)
+- `files/safety-backup/last-import-safety.zip`: most recent pre-import safety backup (one copy, not re-packed into normal backups)
+- `files/crash-log.txt`: crash log (capped at 512 KB with truncation)
+- `cache/thumbs/`: list thumbnail cache
+
+If external app-specific storage is available (`Android/data/com.laowangbenzun.qslcard/files/`), a second copy of the crash log is written to `crash-log.txt` there as well. **Clearing logs in Settings → Other → Runtime logs (设置 → 其他 → 运行日志 → 清空日志) deletes both copies.** Logs contain only exception stack traces, app state and device brand/model/Android version — never uploaded anywhere.
+
+**How does it take photos, pick images and save files with zero permissions?**
+
+- No `CAMERA`, `READ/WRITE_EXTERNAL_STORAGE` or `INTERNET` permission is declared, and `allowBackup="false"` blocks ADB backup extraction of private data.
+- **Camera**: uses a system camera intent. On **Android 10 (API 29)+** you can shoot directly inside the app flow: the temporary public-gallery file is imported into private storage and its temporary original is cleaned up afterwards (in the rare case the process is force-killed mid-import, an un-imported temporary photo could remain in the gallery for manual deletion). On **Android 7.0–9.0 (API 24–28)**, take the picture with your system camera app first, then pick it from the album inside the app.
+- **Picking images / exporting backup or ADIF**: uses Android's Storage Access Framework (`ACTION_GET_CONTENT` / `ACTION_CREATE_DOCUMENT`), where you explicitly grant access to just the single file you pick or create.
+
+### Backup zip layout & CSV columns
 
 ```
 qsl-backup-xxxxxxxx-xxxxxx.zip
-├── qsl-cards.csv        # UTF-8 with BOM, opens in Excel
+├── qsl-cards.csv        # main card table (UTF-8 with BOM, opens in Excel)
+├── extra_qsos.csv       # multi-QSO extra details (UTF-8 with BOM)
 └── photos/
     ├── 12-front.jpg
     └── 12-back.jpg
 ```
-CSV columns: `id,callsign,type,category,contact_type,contact,date,band,mode,freq,status,notes,front,back,created,updated,sent_at`.
 
-- `status` applies only to outgoing cards (待寄出 / 待回卡 / 已回卡); blank for incoming cards.
-- `front` / `back` are photo file names inside `photos/` (blank when absent). Legacy 1.0 absolute paths in older backups are also supported by falling back to `<id>-front.jpg` / `<id>-back.jpg`.
-- `sent_at` is the sent timestamp in epoch milliseconds so the 30-day reply reminder stays accurate. For v1.0 backups without this column, the updated timestamp is used as an approximation.
-- Import reads columns by name; missing optional columns default to empty.
+`qsl-cards.csv` has **26 columns** (read by column name):
+
+```
+id,callsign,type,category,contact_type,contact,date,band,mode,freq,status,notes,front,back,created,updated,sent_at,time_on,rst_sent,rst_rcvd,gridsquare,qth,my_callsign,my_grid,submode,power
+```
+
+`extra_qsos.csv` has **11 columns**:
+
+```
+card_id,band,mode,submode,freq,date,time_on,rst_sent,rst_rcvd,grid,power
+```
+
+- `extra_qsos.csv` links to `qsl-cards.csv` via `card_id` → `id`.
+- `status` applies only to outgoing cards (待寄出 / 待回卡 / 已回卡); `sent_at` is the sent timestamp in epoch milliseconds.
+- `front` / `back` are relative names inside `photos/` (blank when absent). Legacy 1.0 absolute paths also work by falling back to `<id>-front.jpg` / `<id>-back.jpg`.
+- **Backward compatibility**: 1.0 / 1.0.1 backups without `extra_qsos.csv` or without the new QSO columns still import normally — extra details default to empty and new columns default to blank (missing `sent_at` falls back to the updated timestamp). Grid strings are normalized on import.
 
 ## Building from source
+
 The repository does **not** use Gradle. It was originally built on an Android phone running Ubuntu (proot, arm64) with `aapt + javac + d8 + zipalign + apksigner`, and `build.sh` is the complete pipeline. It also runs on regular Linux desktops or servers.
 
 ### Requirements
@@ -135,7 +229,7 @@ The repository does **not** use Gradle. It was originally built on an Android ph
 - `aapt`, `zipalign`, `apksigner` (on `PATH` or inside Android SDK `build-tools`)
 - Android SDK API 34 `android.jar`, plus `r8.jar` or `d8.jar` from `build-tools`
 
-Paths can be overridden with environment variables (defaults check `/opt/android-sdk/platform-34/android-34/android.jar` and then `$ANDROID_SDK_ROOT/platforms/android-34/android.jar`):
+Paths can be overridden with environment variables:
 
 ```bash
 export ANDROID_SDK_ROOT=/path/to/android-sdk
@@ -144,7 +238,7 @@ export ANDROID_SDK_ROOT=/path/to/android-sdk
 
 ### Get the source
 
-```
+```bash
 git clone https://github.com/laowangbenzun/QSL-card-recorder.git
 cd QSL-card-recorder
 ```
@@ -155,11 +249,11 @@ cd QSL-card-recorder
 ./build.sh
 ```
 
-Output: `build/QSL卡片记录-<version>.apk` (e.g. `build/QSL卡片记录-1.0.1.apk`), along with a `.sha256` checksum file.
+Output: `build/QSL卡片记录-<version>.apk` (e.g. `build/QSL卡片记录-2.0.apk`), along with a `.sha256` checksum file.
 
 ### Signing
 
-The script **no longer hard-codes passwords**. Provide the password via an environment variable or a local properties file:
+The script **does not hard-code passwords**. Provide the password via an environment variable or a local properties file:
 
 Option 1 — environment variable (recommended):
 
@@ -180,8 +274,8 @@ keyPassword=your-key-password
 Signing rules:
 
 - If `keystore/release.jks` exists but **no password is provided**, the script exits with an error rather than silently falling back to a debug signature.
-- Only when `release.jks` is absent (or `QSL_DEBUG=1` is set) does it use a fixed local debug keystore `keystore/debug.keystore`. That debug key is generated once and reused, so consecutive local test builds can be installed over each other.
-- Over-the-air/update installation requires the same `release.jks` used by the version already installed on the phone.
+- Only when `release.jks` is absent (or `QSL_DEBUG=1` is set) does it use a fixed local debug keystore `keystore/debug.keystore`, which is generated once and reused so consecutive test builds can overwrite each other.
+- Official updates require signing with the exact same `release.jks` used by the installed version.
 
 ### Constraints
 
@@ -191,72 +285,107 @@ Signing rules:
 
 ### Running tests
 
-`tests/` contains JUnit4 + Robolectric tests (no phone required; runs the real SQLite, `Backup`, `MainActivity` and `EditCardActivity` code):
+`tests/` contains **JUnit4 + Robolectric** tests (no phone required; runs real SQLite, `Backup`, `AdifIO` and Activity code). Currently **125 tests** across six suites:
+
+- `BackupDbTest` — database, backup import/export safety and rollback
+- `ActivitySmokeTest` — Activity lifecycles, UI rendering, agreement view-only mode and About page
+- `QsoToolsTest` — band/frequency linking, UTC time and grid normalization
+- `AdifIOTest` — ADIF parsing, deduplicated import merge and export field mapping
+- `MultiQsoCardTest` — multi-QSO cards, same-QSO linkage and photo-safe batch merge
+- `HyperUiMotionTest` — theme switching, motion/glass state, compliance texts and release-only changelog
+
+Run with:
 
 ```bash
 ./tests/run-tests.sh
 ```
 
-Requires JDK 17+, Maven (`mvn`) and `aapt`; downloads test dependencies on first run.
+Requires JDK 17+, Maven (`mvn`) and `aapt`; downloads test dependencies on first run. Behind an HTTPS-intercepting proxy, point `JAVA_TOOL_OPTIONS` / `MAVEN_OPTS` to your system CA truststore.
 
 ## Project layout
 
 ```
-AndroidManifest.xml
+AndroidManifest.xml            # manifest (versionCode 49 / 2.0, zero <uses-permission>)
 build.sh                       # full build (aapt → javac → d8 → package → align → sign)
-res/                           # icons, animations, colors, strings
+CHANGELOG.md                   # release-only changelog
+CHANGELOG-TEST.md              # archived development test-build changelogs
+LICENSE                        # GNU GPL v3.0
+res/                           # icons, animations, interpolators, night resources, styles
+tests/                         # JUnit4 + Robolectric tests and runner
 src/com/laowangbenzun/qslcard/
-├── MainActivity.java          # the three tabs, search, filters, batch mode
-├── EditCardActivity.java      # create / edit a card
-├── CardDetailActivity.java    # card details
-├── ImageViewerActivity.java   # full-screen photo viewer
+├── MainActivity.java          # three tabs + horizontal swipe, search/filter, batch & merge, ADIF activity results
+├── EditCardActivity.java      # create/edit card, extra QSO editor, photo import, freq-band & same-QSO linkage
+├── CardDetailActivity.java    # card details and multi-QSO detail list
+├── ImageViewerActivity.java   # full-screen viewer with top-right Image details sheet
 ├── ZoomImageView.java         # pinch zoom and pan
-├── QslDb.java                 # SQLite access
-├── QslCard.java               # data model
-├── Backup.java                # backup export / import
-├── ImageStore.java            # photo compression and storage
+├── WelcomeActivity.java       # 2.0 release welcome screen
+├── AboutActivity.java         # About page (version, author, GPL, 2.0 highlights, release changelog)
+├── AgreementActivity.java     # User Agreement & Privacy Policy (consent or view-only mode)
+├── Consent.java               # agreement consent state and version (VERSION = 3)
+├── LogActivity.java           # runtime/crash log viewer, copy and dual-location clear
+├── SettingsPanel.java         # Settings: theme, defaults, backup & ADIF, logs, agreement, about
+├── QslDb.java                 # SQLite database, migrations, same-QSO matching & transactional merge
+├── QslCard.java               # card model with extended QSO fields
+├── QsoItem.java               # extra QSO detail model (#2..N on a card)
+├── Backup.java                # zip backup export / validation / safety backup / atomic restore
+├── Adif.java                  # ADIF 3.1.4 parser & serializer, field mapping
+├── AdifIO.java                # ADIF file IO, import preview/dedup merge and export summary
+├── QsoTime.java               # UTC time parsing, normalization, epoch math and local-time hint
+├── BandPlan.java              # ham band plan and frequency ↔ band helpers
+├── GridLocator.java           # Maidenhead locator validation (4/6/8 chars) and normalization
+├── Modes.java / Defaults.java # mode list and new-card defaults (default station call/grid)
+├── ImageStore.java            # photo compression, storage and temporary gallery cleanup
 ├── ThumbLoader.java           # list thumbnail cache
-├── ExifReader.java            # photo orientation
-├── SettingsPanel.java         # settings page
-├── AgreementActivity.java     # user agreement
-├── Consent.java               # agreement state
-├── AboutActivity.java         # about page
-├── LogActivity.java           # runtime logs
-├── Changelog.java             # changelog data
-├── Modes.java / Defaults.java # mode list and new-card defaults
-├── Palette.java               # light / dark colors
-└── QslApp.java                # Application, crash log
+├── ExifReader.java            # photo EXIF orientation
+├── ThemeMode.java             # in-app dark mode preference (system / light / dark)
+├── BasePage.java              # base activity injecting dark mode and touch ambient-light follow
+├── Palette.java               # HyperOS 4 frosted-glass color tokens
+├── GlassDrawable.java         # frosted glass background drawable (highlights, stroke, shadow)
+├── BackdropBlur.java          # off-screen real Gaussian backdrop blur sampler
+├── AuroraBackdrop.java        # ambient color light pool and touch light flow background
+├── Motion.java                # spring physics and global motion engine
+├── Ui.java                    # UI builders, glass cards, segmented controls and dialogs
+├── IconDrawable.java          # pure-code vector line icons
+├── CheckDotView.java          # path-drawn checkmark selection dot (no font glyph needed)
+├── WaveAccentView.java        # radio wave themed decorations and empty-state emblem
+├── QslApp.java                # Application class, crash logging with 512 KB cap
+└── Changelog.java             # in-app release-only changelog data
 ```
 
 ## FAQ
 
 **How do I move to a new phone?**
-Export a backup on the old phone, copy the zip over, install and import on the new one. Photos are inside the zip.
+Export a backup zip on the old phone, transfer it, install on the new phone, accept the agreement and choose **Import backup (导入备份)**.
 
-**Does uninstalling keep my data?**
-No. Data lives only in the app's private directory and is deleted on uninstall — back up first.
+**Can I record several cards for one callsign? Will they auto-merge?**
+Yes, and **cards are never auto-merged by callsign**. Only contacts matching the strict same-QSO rule are treated as the same contact. Use multi-QSO merge only when one physical card confirms several QSOs.
+
+**Will ADIF import overwrite my photos or replied status?**
+Never. It only fills empty fields, preserves photos and sent timestamps, never reverts a replied card to unreplied, and never creates cards in the opposite direction.
 
 **Why do outgoing cards have no photos?**
-They are a mailing checklist; photos belong to the incoming card.
+Outgoing cards are a mailing checklist; photos belong to the incoming card.
 
-**Can I record several cards for one callsign?**
-Yes for incoming cards (one per QSO). Outgoing cards are merged per callsign and never duplicated.
+**How do I take a photo without a camera permission?**
+The app launches your **system camera app** via an intent. On Android 10+ the in-app flow handles temporary gallery cleanup; on Android 7–9 take the photo with your camera app first, then pick it from the album.
 
 **The app crashed. What now?**
-Open "Settings → Other → Runtime logs", copy the log and send it over.
+Open **Settings → Other → Runtime logs (设置 → 其他 → 运行日志)** to copy the stack trace for support. Clearing logs there removes both internal and external-app-specific crash logs.
 
 ## Feedback
 
 - Email: laowangbenzun@qq.com
-- GitHub Issues (QSL-card-recorder): bugs and suggestions welcome
-- Author: BH6TJU
+- GitHub Issues (`QSL-card-recorder`): bugs and suggestions welcome
+- Author: BH6TJU (73!)
 
-## License
+## License & name
 
-Released under the **GNU General Public License v3.0** (GPL-3.0); see [LICENSE](LICENSE).
+The source code is released under **GNU General Public License v3.0 (or later)**; see [LICENSE](LICENSE):
 
-- You may use, modify and redistribute the program under GPLv3
-- Modified versions you distribute must publish the corresponding source under GPLv3
-- The program comes with no warranty
+- You may run, use, modify and redistribute the program under GPLv3 (commercial use included, subject to GPLv3 terms).
+- When distributing modified versions, you must publish the complete corresponding source under GPLv3 and state your changes.
+- The program comes with no warranty (see LICENSE and the in-app User Agreement & Privacy Policy).
+
+The name **"QSL卡片记录" (QSL Card Recorder)** and official branding belong to the author BH6TJU. Please do not pass off modified builds as official releases or imply official endorsement without permission.
 
 By submitting a pull request you agree to license your contribution under GPLv3.
