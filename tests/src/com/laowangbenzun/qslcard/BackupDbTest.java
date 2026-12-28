@@ -471,7 +471,7 @@ public class BackupDbTest {
         old.close();
 
         db = QslDb.get(ctx);
-        assertEquals(9, db.getWritableDatabase().getVersion());
+        assertEquals(11, db.getWritableDatabase().getVersion());
         List<QslCard> all = db.all();
         assertEquals(1, all.size());
         QslCard k = all.get(0);
@@ -522,7 +522,7 @@ public class BackupDbTest {
         old.close();
 
         db = QslDb.get(ctx);
-        assertEquals(9, db.getWritableDatabase().getVersion());
+        assertEquals(11, db.getWritableDatabase().getVersion());
         List<QslCard> all = db.all();
         assertEquals(1, all.size());
         QslCard k = all.get(0);
@@ -537,5 +537,297 @@ public class BackupDbTest {
         assertEquals("", k.rstRcvd);
         assertEquals("", k.qth);
         assertEquals("", k.myCallsign);
+    }
+
+private static QsoRecord sampleQso(String call, String band, String mode, long date, String timeOn) {
+        QsoRecord q = new QsoRecord();
+        q.callsign = call;
+        q.band = band;
+        q.mode = mode;
+        q.freq = BandPlan.referenceFreqForBand(band);
+        q.date = date;
+        q.timeOn = timeOn;
+        q.rstSent = "59";
+        q.rstRcvd = "59";
+        q.grid = "PM96";
+        q.myCallsign = "BH6TJU";
+        q.myGrid = "OM99";
+        return q;
+    }
+
+    private static void resetDbSingletonForUpgrade() throws Exception {
+        Field f = QslDb.class.getDeclaredField("inst");
+        f.setAccessible(true);
+        Object old = f.get(null);
+        if (old != null) {
+            try { ((QslDb) old).close(); } catch (Throwable ignored) { }
+        }
+        f.set(null, null);
+    }
+
+    @Test
+    public void testQsoRecordMappingAndCrudQueryFilter() {
+        long today = QsoTime.currentUtcDayLocalEpoch();
+        QsoRecord q1 = sampleQso("BA1AAA", "20m", "SSB", today, "08:00");
+        QsoRecord q2 = sampleQso("BG2BBB", "40m", "CW", today, "09:30");
+        QsoRecord q3 = sampleQso("BD3CCC", "20m", "FT8", today, "10:15");
+        assertEquals(-1L, db.insertQso(new QsoRecord()));
+        long id1 = db.insertQso(q1);
+        long id2 = db.insertQso(q2);
+        long id3 = db.insertQso(q3);
+        assertTrue(id1 > 0 && id2 > 0 && id3 > 0);
+        assertEquals(3, db.countQsos("", "", ""));
+        assertEquals(3, db.allQsos().size());
+
+        // 默认按 UTC 日期/时间倒序
+        List<QsoRecord> all = db.queryQsos("", "", "", 10, 0);
+        assertEquals(3, all.size());
+        assertEquals(Long.valueOf(id3), Long.valueOf(all.get(0).id));
+        assertEquals(Long.valueOf(id1), Long.valueOf(all.get(2).id));
+
+        // 搜索与波段模式筛选
+        assertEquals(1, db.countQsos("bg2bbb", "", ""));
+        assertEquals(1, db.queryQsos("BG2BBB", "", "", 10, 0).size());
+        assertEquals(2, db.countQsos("", "20m", ""));
+        assertEquals(1, db.countQsos("", "20m", "FT8"));
+        assertEquals(0, db.countQsos("NO_SUCH_CALL", "", ""));
+        assertTrue(db.distinctQsoBands().contains("20m"));
+        assertTrue(db.distinctQsoModes().contains("FT8"));
+
+        // 更新
+        q2.comment = "修改备注测试";
+        q2.name = "XiaoWang";
+        assertEquals(1, db.updateQso(q2));
+        QsoRecord back = db.getQso(id2);
+        assertNotNull(back);
+        assertEquals("修改备注测试", back.comment);
+        assertEquals("XiaoWang", back.name);
+        assertEquals(1, db.countQsos("XiaoWang", "", ""));
+
+        // QsoRecord -> 视图卡片映射 + copy 独立性
+        QsoRecord cp = back.copy();
+        cp.comment = "副本改动";
+        assertEquals("修改备注测试", db.getQso(id2).comment);
+        QslCard view = back.toViewCard();
+        assertEquals("BG2BBB", view.callsign);
+        assertEquals("40m", view.band);
+        assertEquals("CW", view.mode);
+        assertEquals("PM96", view.gridsquare);
+        assertEquals("09:30", view.timeOn);
+
+        assertEquals(1, db.deleteQso(id3));
+        assertNull(db.getQso(id3));
+        assertEquals(2, db.countQsos("", "", ""));
+    }
+
+    @Test
+    public void testBindQsoCardLiveStatusAndCardDeleteMergeProtection() {
+        long today = QsoTime.currentUtcDayLocalEpoch();
+        long q1 = db.insertQso(sampleQso("BA4OUT", "20m", "SSB", today, "07:00"));
+        long q2 = db.insertQso(sampleQso("BA4OUT", "20m", "CW", today, "07:30"));
+        assertTrue(q1 > 0 && q2 > 0);
+
+        QslCard out1 = new QslCard();
+        out1.type = 1; out1.callsign = "BA4OUT"; out1.band = "20m"; out1.mode = "SSB";
+        out1.date = today; out1.timeOn = "07:00"; out1.sent = false; out1.done = false;
+        long c1 = db.insert(out1);
+        QslCard out2 = new QslCard();
+        out2.type = 1; out2.callsign = "BA4OUT"; out2.band = "20m"; out2.mode = "CW";
+        out2.date = today; out2.timeOn = "07:30";
+        long c2 = db.insert(out2);
+        assertTrue(c1 > 0 && c2 > 0);
+
+        // 方向不一致绑定必须拒绝
+        assertFalse(db.bindQsoCard(q1, c1, 0));
+        assertFalse(db.bindQsoCard(q1, 999999L, 1));
+
+        assertTrue(db.bindQsoCard(q1, c1, 1));
+        assertEquals(c1, db.getQso(q1).outCardId);
+        assertFalse(db.getQso(q1).outCardSent);
+        assertFalse(db.getQso(q1).outCardDone);
+
+        // LEFT JOIN 实时反映去卡寄出/回卡状态，无需重新绑定
+        db.setState(c1, true, false);
+        assertTrue(db.getQso(q1).outCardSent);
+        assertFalse(db.getQso(q1).outCardDone);
+        assertTrue(db.queryQsos("BA4OUT", "", "", 10, 0).size() == 2);
+        for (QsoRecord r : db.queryQsos("BA4OUT", "", "", 10, 0)) {
+            if (r.id == q1) assertTrue("列表查询同样实时带出寄出状态", r.outCardSent);
+        }
+        db.setDone(c1, true);
+        assertTrue(db.getQso(q1).outCardSent);
+        assertTrue(db.getQso(q1).outCardDone);
+        assertTrue(db.getQso(q1).toViewCard().done);
+        assertEquals(1, db.getQso(q1).toViewCard().type);
+
+        // 合并去卡：绑在被合并卡 c2 上的 q2 自动改绑到主卡 c1
+        assertTrue(db.bindQsoCard(q2, c2, 1));
+        db.mergeIntoCard(c1, java.util.Collections.singletonList(Long.valueOf(c2)));
+        assertNull(db.get(c2));
+        assertEquals(c1, db.getQso(q2).outCardId);
+
+        // 删除卡片：日志保留且外键自动清零
+        assertEquals(1, db.delete(c1));
+        QsoRecord afterDel1 = db.getQso(q1);
+        QsoRecord afterDel2 = db.getQso(q2);
+        assertNotNull(afterDel1);
+        assertNotNull(afterDel2);
+        assertEquals(0L, afterDel1.outCardId);
+        assertEquals(0L, afterDel2.outCardId);
+        assertEquals(2, db.countQsos("", "", ""));
+
+        // 手动解绑
+        assertTrue(db.bindQsoCard(q1, 0L, 1));
+        assertEquals(0L, db.getQso(q1).outCardId);
+    }
+
+    @Test
+    public void testFindExactAndRecentQsoMatchesForIncomingCard() {
+        long today = QsoTime.currentUtcDayLocalEpoch();
+        long tenDaysAgo = today - 10L * 86400000L;
+        long qa = db.insertQso(sampleQso("BG7MTC", "20m", "FT8", today, "12:00"));
+        long qb = db.insertQso(sampleQso("BG7MTC", "40m", "SSB", tenDaysAgo, "12:05"));
+        db.insertQso(sampleQso("OTHER1", "20m", "FT8", today, "12:00"));
+
+        // 同一天 + 同呼号 + 15 分钟内 + 波段 20m：精确命中
+        List<QsoRecord> exact = db.findExactQsoMatches("bg7mtc", today, "12:15", "20m");
+        assertEquals(1, exact.size());
+        assertEquals(qa, exact.get(0).id);
+
+        // 波段不同：20m 卡片不应误配到当天其它波段（构造当天 40m 验证）
+        db.insertQso(sampleQso("BG7MTC", "40m", "CW", today, "12:10"));
+        List<QsoRecord> exact20 = db.findExactQsoMatches("BG7MTC", today, "12:05", "20m");
+        for (QsoRecord r : exact20) assertEquals("20m", r.band);
+
+        // 近期同呼号记录：按新到旧排列，不含其它呼号
+        List<QsoRecord> recent = db.findRecentQsosByCallsign("bg7mtc", 10);
+        assertEquals(3, recent.size());
+        for (QsoRecord r : recent) assertEquals("BG7MTC", r.callsign);
+        assertEquals(qb, recent.get(recent.size() - 1).id);
+    }
+
+    @Test
+    public void testUpgradeFromV9ToV10CreatesQsosTableAndKeepsExistingRows() throws Exception {
+        QslCard c = new QslCard();
+        c.type = 1; c.callsign = "BA8V9"; c.band = "15m"; c.mode = "SSB"; c.date = System.currentTimeMillis();
+        long cid = db.insert(c);
+        android.database.sqlite.SQLiteDatabase w = db.getWritableDatabase();
+        w.execSQL("DROP TABLE IF EXISTS qsos");
+        w.setVersion(9);
+        w.close();
+        resetDbSingletonForUpgrade();
+
+        db = QslDb.get(ctx);
+        assertEquals(11, db.getWritableDatabase().getVersion());
+        assertNotNull("v9->v10 升级后原卡片数据必须保留", db.get(cid));
+        assertEquals("BA8V9", db.get(cid).callsign);
+        long qid = db.insertQso(sampleQso("BA8V9", "15m", "SSB", QsoTime.currentUtcDayLocalEpoch(), "11:00"));
+        assertTrue("升级后 qsos 表必须可直接读写", qid > 0);
+        assertTrue(db.bindQsoCard(qid, cid, 1));
+        assertEquals(cid, db.getQso(qid).outCardId);
+    }
+
+    private File zipWithoutEntry(File srcZip, String omitName, String dstName) throws Exception {
+        File dst = new File(ctx.getCacheDir(), dstName);
+        java.util.zip.ZipInputStream zin = new java.util.zip.ZipInputStream(
+                new java.io.BufferedInputStream(new FileInputStream(srcZip)));
+        ZipOutputStream zout = new ZipOutputStream(new FileOutputStream(dst));
+        try {
+            ZipEntry e;
+            byte[] buf = new byte[8192];
+            while ((e = zin.getNextEntry()) != null) {
+                if (!omitName.equals(e.getName())) {
+                    zout.putNextEntry(new ZipEntry(e.getName()));
+                    int n;
+                    while ((n = zin.read(buf)) != -1) zout.write(buf, 0, n);
+                    zout.closeEntry();
+                }
+                zin.closeEntry();
+            }
+        } finally {
+            zout.close();
+            zin.close();
+        }
+        return dst;
+    }
+
+    private static boolean zipHasEntry(File zip, String name) throws Exception {
+        java.util.zip.ZipInputStream zin = new java.util.zip.ZipInputStream(new FileInputStream(zip));
+        try {
+            ZipEntry e;
+            while ((e = zin.getNextEntry()) != null) {
+                if (name.equals(e.getName())) return true;
+            }
+        } finally {
+            zin.close();
+        }
+        return false;
+    }
+
+    @Test
+    public void testBackupRoundTripQsosAndLegacyBackupKeepsLocalLog() throws Exception {
+        long today = QsoTime.currentUtcDayLocalEpoch();
+        QslCard out = new QslCard();
+        out.type = 1; out.callsign = "BD5BKP"; out.band = "20m"; out.mode = "SSB"; out.date = today; out.timeOn = "05:20";
+        long cid = db.insert(out);
+
+        QsoRecord qa = sampleQso("BD5BKP", "20m", "SSB", today, "05:20");
+        qa.comment = "备份关联样本";
+        qa.outCardId = cid; // 仅测试赋值，落库后靠 bindQsoCard 绑定
+        qa.outCardId = 0;
+        long qidA = db.insertQso(qa);
+        assertTrue(db.bindQsoCard(qidA, cid, 1));
+        QsoRecord qb = sampleQso("BG6FREE", "40m", "CW", today, "06:00");
+        qb.comment = "未关联卡片的日志";
+        long qidB = db.insertQso(qb);
+        assertTrue(qidA > 0 && qidB > 0);
+
+        File zipFull = new File(ctx.getCacheDir(), "full_with_qso_log.zip");
+        String ex = Backup.export(ctx, db, Uri.fromFile(zipFull));
+        assertTrue(ex, ex.startsWith("ok:"));
+        assertTrue("备份 ZIP 内必须包含 qsos.csv", zipHasEntry(zipFull, "qsos.csv"));
+
+        // 清空数据库后恢复新备份
+        db.getWritableDatabase().delete("cards", null, null);
+        db.getWritableDatabase().delete("card_qsos", null, null);
+        db.getWritableDatabase().delete("qsos", null, null);
+        String rr = Backup.restore(ctx, db, Uri.fromFile(zipFull));
+        assertTrue(rr, rr.startsWith("ok:"));
+
+        assertEquals(2, db.allQsos().size());
+        List<QsoRecord> all = db.allQsos();
+        QsoRecord ra = null, rb = null;
+        for (QsoRecord q : all) {
+            if ("BD5BKP".equals(q.callsign)) ra = q;
+            if ("BG6FREE".equals(q.callsign)) rb = q;
+        }
+        assertNotNull(ra);
+        assertNotNull(rb);
+        assertEquals("备份关联样本", ra.comment);
+        assertEquals("未关联卡片的日志", rb.comment);
+        assertTrue("日志关联卡片外键必须随恢复准确还原", ra.outCardId > 0);
+        assertNotNull(db.get(ra.outCardId));
+        assertEquals("BD5BKP", db.get(ra.outCardId).callsign);
+        assertTrue(db.get(ra.outCardId).type == 1);
+        assertEquals(0L, rb.outCardId);
+
+        // 模拟 2.0 老版本备份（ZIP 内无 qsos.csv）：恢复时保留本机现有日志、仅解绑失效卡片引用
+        QsoRecord localOnly = sampleQso("BH9LOCAL", "10m", "FM", today, "09:09");
+        localOnly.comment = "老备份恢复前本机新增";
+        long qidLocal = db.insertQso(localOnly);
+        assertTrue(qidLocal > 0);
+
+        File zipLegacy = zipWithoutEntry(zipFull, "qsos.csv", "legacy_no_qsocsv.zip");
+        assertFalse(zipHasEntry(zipLegacy, "qsos.csv"));
+        String rr2 = Backup.restore(ctx, db, Uri.fromFile(zipLegacy));
+        assertTrue(rr2, rr2.startsWith("ok:"));
+
+        assertEquals(1, db.all().size());
+        List<QsoRecord> afterLegacy = db.allQsos();
+        assertEquals("老备份不含 qsos.csv 时必须完整保留本机已有 QSO 日志", 3, afterLegacy.size());
+        QsoRecord foundLocal = db.getQso(qidLocal);
+        assertNotNull(foundLocal);
+        assertEquals("BH9LOCAL", foundLocal.callsign);
+        assertEquals("老备份恢复前本机新增", foundLocal.comment);
     }
 }

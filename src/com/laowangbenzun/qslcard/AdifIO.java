@@ -19,7 +19,9 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 
 /** ADIF 导入导出桥接层：负责 SAF/文件流读写、QSL 状态映射策略与按“同一次 QSO”查重合并。 */
 public final class AdifIO {
@@ -40,11 +42,16 @@ public final class AdifIO {
         public int missingModeCount;
         public int skippedInvalidCount;
         public String uriString;
+        public boolean fromQsoLog;
 
         public String toReportText() {
             StringBuilder sb = new StringBuilder();
-            sb.append("已导出 ").append(exportedCount).append(" 条 QSO 通联记录（来自 ")
-                    .append(exportedCards).append(" 张卡片）为 ADIF 3.1 格式（纸质卡介质标记 CARD）。\n");
+            if (fromQsoLog) {
+                sb.append("已导出 ").append(exportedCount).append(" 条 QSO 通联日志为 ADIF 3.1 格式（中立通联记录，可直接上传 LoTW / eQSL）。\n");
+            } else {
+                sb.append("已导出 ").append(exportedCount).append(" 条 QSO 通联记录（来自 ")
+                        .append(exportedCards).append(" 张卡片）为 ADIF 3.1 格式（纸质卡介质标记 CARD）。\n");
+            }
             if (missingTimeCount > 0 || missingModeCount > 0) {
                 sb.append("\n上传到 LoTW / eQSL 前的提醒：");
                 if (missingTimeCount > 0) {
@@ -147,6 +154,8 @@ public final class AdifIO {
                         view.myGrid = c.myGrid;
                         view.notes = c.notes;
                         if (view.power == null || view.power.isEmpty()) view.power = c.power;
+                        if (view.rig == null || view.rig.isEmpty()) view.rig = c.rig;
+                        if (view.antenna == null || view.antenna.isEmpty()) view.antenna = c.antenna;
                     }
                     if (view.callsign == null || view.callsign.trim().isEmpty()
                             || view.date <= 0 || Adif.parseQsoDate(dayFmt.format(new Date(view.date))) <= 0) {
@@ -160,6 +169,80 @@ public final class AdifIO {
                     cardWritten = true;
                 }
                 if (cardWritten) sum.exportedCards++;
+            }
+            w.flush();
+        } finally {
+            if (w != null) {
+                try { w.close(); } catch (Exception ignored) {}
+            } else if (os != null) {
+                try { os.close(); } catch (Exception ignored) {}
+            }
+        }
+        return sum;
+    }
+
+    /** 建议的 QSO 日志 ADIF 文件名。 */
+    public static String suggestQsoLogFileName() {
+        return "qso-log-" + new SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(new Date()) + ".adi";
+    }
+
+    /**
+     * 导出 QSO 通联日志为中立 ADIF 3.1（后台线程调用）：
+     * - 不带 APP_QSLCR_CARDTYPE 方向私有标记，LoTW / eQSL / 第三方日志软件均可直接识别；
+     * - QSL_RCVD / QSL_SENT 按关联纸质卡状态实时带出（已收到来卡或去卡已回卡 → QSL_RCVD=Y），方便直接上传 LoTW。
+     */
+    public static ExportSummary exportQsosTo(Context ctx, Uri uri, List<QsoRecord> qsos) throws Exception {
+        String defaultCall = Defaults.stationCallsign(ctx);
+        String defaultGrid = Defaults.myGrid(ctx);
+        ExportSummary sum = new ExportSummary();
+        sum.uriString = uri.toString();
+        sum.fromQsoLog = true;
+
+        SimpleDateFormat dayFmt = new SimpleDateFormat("yyyyMMdd", Locale.US);
+        Writer w = null;
+        OutputStream os = openOutput(ctx, uri);
+        try {
+            w = new OutputStreamWriter(new BufferedOutputStream(os, 8192), Charset.forName("UTF-8"));
+            w.write(Adif.formatHeader());
+            if (qsos != null) {
+                for (QsoRecord q : qsos) {
+                    if (q == null || q.callsign == null || q.callsign.trim().isEmpty()
+                            || q.date <= 0 || Adif.parseQsoDate(dayFmt.format(new Date(q.date))) <= 0) {
+                        sum.skippedInvalidCount++;
+                        continue;
+                    }
+                    QslCard view = q.toViewCard();
+                    Map<String, String> f = Adif.toAdifFields(view, defaultCall, defaultGrid);
+                    if (f.isEmpty()) {
+                        sum.skippedInvalidCount++;
+                        continue;
+                    }
+                    // 清除卡片私有方向与模板标记，按 QSO 日志的真实确认状态重写
+                    f.remove("APP_QSLCR_CARDTYPE");
+                    f.remove("QSL_RCVD");
+                    f.remove("QSL_RCVD_VIA");
+                    f.remove("QSL_SENT");
+                    f.remove("QSL_SENT_VIA");
+                    f.remove("QSLSDATE");
+                    if (q.lotwRcvd) {
+                        f.put("QSL_RCVD", "Y");
+                        f.put("QSL_RCVD_VIA", "LOTW");
+                    } else if (q.hasPaperReply()) {
+                        f.put("QSL_RCVD", "Y");
+                        f.put("QSL_RCVD_VIA", "CARD");
+                    }
+                    if (q.outCardSent) {
+                        f.put("QSL_SENT", "Y");
+                        f.put("QSL_SENT_VIA", "CARD");
+                    }
+                    if (q.name != null && q.name.trim().length() > 0) f.put("NAME", q.name.trim());
+                    if (q.comment != null && q.comment.trim().length() > 0) f.put("COMMENT", q.comment.trim());
+
+                    if (QsoTime.toAdif(view.timeOn).isEmpty()) sum.missingTimeCount++;
+                    if (view.mode == null || view.mode.trim().isEmpty()) sum.missingModeCount++;
+                    w.write(Adif.formatRecord(f));
+                    sum.exportedCount++;
+                }
             }
             w.flush();
         } finally {
@@ -326,6 +409,109 @@ public final class AdifIO {
         }
         sum.malformedIgnored = 0;
         return sum;
+    }
+
+    /** LoTW / eQSL 离线对账结果摘要（仅更新已有去卡回卡状态，绝不新建卡片）。 */
+    public static final class ReconcileSummary {
+        public int totalRecords;        // ADIF 文件内全部 QSO 记录数（不含残缺行）
+        public int confirmedRecords;    // 标记已收到回卡（QSL_RCVD=Y/V）的记录数
+        public int matchedUpdated;      // 本次成功新标为已回卡的去卡张数（去重后）
+        public int alreadyDone;         // 匹配到去卡但原已是回卡状态，跳过的记录数
+        public int unmatched;           // 已确认但未在本机去卡中找到对应通联的记录数
+        public int skippedInvalid;      // 缺少有效呼号/日期跳过数
+        public int malformedIgnored;    // 解析时被忽略的行数
+
+        public String toReportText() {
+            StringBuilder sb = new StringBuilder();
+            sb.append("成功回填回卡：").append(matchedUpdated).append(" 张去卡\n");
+            sb.append("已是回卡跳过：").append(alreadyDone).append(" 条\n");
+            sb.append("未匹配去卡：").append(unmatched).append(" 条\n");
+            if (skippedInvalid > 0 || malformedIgnored > 0) {
+                sb.append("格式无效/残缺跳过：").append(skippedInvalid + malformedIgnored).append(" 条\n");
+            }
+            sb.append("\n本次只更新已有去卡的回卡状态，未新建任何卡片；照片、备注与原始寄出时间均已保留，操作前的自动安全备份已生成。");
+            return sb.toString();
+        }
+    }
+
+    /**
+     * LoTW / eQSL .adi 离线对账回填（后台线程调用）。
+     * 只认 QSL_RCVD=Y/V 的记录，按与导入去重一致的通联判定（呼号 + 兼容波段 + 同日或 UTC 时间差≤30 分钟，
+     * 并覆盖多 QSO 合卡内的附加 QSO）匹配本机 type=1 且未回卡的去卡，单事务批量标为已回卡。
+     * 绝不新建卡片、绝不覆盖照片/备注/已有 sentAt，已回卡记录不会倒退或重复计数。
+     */
+    public static ReconcileSummary reconcileConfirmedOutgoing(Context ctx, QslDb db, List<Map<String, String>> records) {
+        ReconcileSummary sum = new ReconcileSummary();
+        if (records == null || records.isEmpty()) return sum;
+        String defaultCall = Defaults.stationCallsign(ctx);
+        String defaultGrid = Defaults.myGrid(ctx);
+
+        Map<String, List<QslCard>> buckets = new HashMap<String, List<QslCard>>();
+        for (QslCard ex : db.all()) {
+            if (ex.type != 1) continue; // 只针对去卡对账，绝不碰来卡
+            String k = bucketKey(1, ex.callsign);
+            List<QslCard> list = buckets.get(k);
+            if (list == null) {
+                list = new ArrayList<QslCard>();
+                buckets.put(k, list);
+            }
+            list.add(ex);
+        }
+        final Map<Long, List<QsoItem>> allExtras = db.getAllExtraQsos();
+        Set<Long> toMarkIds = new LinkedHashSet<Long>();
+
+        for (Map<String, String> rec : records) {
+            if (rec == null) continue;
+            sum.totalRecords++;
+            String qslRcvd = trimUpper(rec.get("QSL_RCVD"));
+            if (!"Y".equals(qslRcvd) && !"V".equals(qslRcvd)) continue;
+            sum.confirmedRecords++;
+
+            QslCard probe = Adif.fromAdifFields(rec, defaultCall, defaultGrid, 1);
+            if (probe == null || probe.callsign == null || probe.callsign.trim().isEmpty()) {
+                sum.skippedInvalid++;
+                continue;
+            }
+
+            List<QslCard> bucket = buckets.get(bucketKey(1, probe.callsign));
+            QslCard matchedPending = null;
+            boolean matchedAlreadyDone = false;
+            if (bucket != null) {
+                for (QslCard ex : bucket) {
+                    if (matchesQsoOrExtra(ex, probe, allExtras)) {
+                        if (!ex.done) {
+                            matchedPending = ex;
+                            break; // 优先标未回卡的；已回卡的留给后续轮次继续匹配其它卡
+                        }
+                        matchedAlreadyDone = true;
+                    }
+                }
+            }
+            if (matchedPending != null) {
+                toMarkIds.add(Long.valueOf(matchedPending.id));
+                matchedPending.done = true; // 同步内存状态，同文件后续重复确认计入 alreadyDone 不重复归账
+            } else if (matchedAlreadyDone) {
+                sum.alreadyDone++;
+            } else {
+                sum.unmatched++;
+            }
+        }
+
+        if (!toMarkIds.isEmpty()) {
+            sum.matchedUpdated = db.batchSetState(new ArrayList<Long>(toMarkIds), true, true);
+        }
+        return sum;
+    }
+
+    private static boolean matchesQsoOrExtra(QslCard ex, QslCard probe, Map<Long, List<QsoItem>> allExtras) {
+        if (QslDb.isSameQso(ex, probe)) return true;
+        List<QsoItem> exs = allExtras.get(Long.valueOf(ex.id));
+        if (exs != null) {
+            for (QsoItem q : exs) {
+                if (q != null && QslDb.isSameQso(q.toViewCard(ex.callsign), probe)) return true;
+            }
+        }
+        return false;
     }
 
     /** 只补空字段、状态只前进不倒退，绝不动照片、id、created 或已有非空内容。 */

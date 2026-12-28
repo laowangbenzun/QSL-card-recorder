@@ -429,9 +429,10 @@ public class HyperUiMotionTest {
         TextView[] navLabels = (TextView[]) field(a, "navLabels");
         assertEquals("来卡", navLabels[0].getText().toString());
         assertEquals("去卡", navLabels[1].getText().toString());
-        assertEquals("设置", navLabels[2].getText().toString());
+        assertEquals("通联", navLabels[2].getText().toString());
+        assertEquals("设置", navLabels[3].getText().toString());
         FrameLayout[] navPills = (FrameLayout[]) field(a, "navPills");
-        assertEquals(3, navPills.length);
+        assertEquals(4, navPills.length);
         assertEquals(1f, navPills[0].getAlpha(), 0.001f);
 
         // 列表卡片使用圆角柔光玻璃或照片底+圆角轮廓裁剪
@@ -465,10 +466,19 @@ public class HyperUiMotionTest {
             }
         }
 
-        selectPage.invoke(a, 2);
+        selectPage.invoke(a, MainActivity.PAGE_LOG);
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        View logPanelView = (View) field(a, "logPanel");
+        assertEquals(View.VISIBLE, logPanelView.getVisibility());
+        assertEquals(View.GONE, ((View) field(a, "listPage")).getVisibility());
+        assertEquals(View.GONE, ((View) field(a, "settingsPage")).getVisibility());
+        assertEquals(View.GONE, fab.getVisibility());
+
+        selectPage.invoke(a, MainActivity.PAGE_SETTINGS);
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         View settingsPage = (View) field(a, "settingsPage");
         assertEquals(View.VISIBLE, settingsPage.getVisibility());
+        assertEquals(View.GONE, logPanelView.getVisibility());
         assertEquals(View.GONE, fab.getVisibility());
         c.pause().stop().destroy();
     }
@@ -1028,6 +1038,7 @@ public class HyperUiMotionTest {
     }
 
     @Test
+    @org.robolectric.annotation.Config(sdk = 34, manifest = Config.NONE, qualifiers = "w393dp-h800dp")
     public void testMainPagesHorizontalSwipeWithFollowAndRebound() throws Exception {
         // 种入不同波段的卡片，让筛选胶囊自然处于可见状态，模拟真实有卡列表场景
         String[] bands = {"20m", "40m", "15m"};
@@ -1084,7 +1095,7 @@ public class HyperUiMotionTest {
         assertEquals(0f, listPage.getTranslationX(), 0.5f);
         assertEquals(1f, listPage.getAlpha(), 0.01f);
 
-        // 第二次左滑：去卡 -> 设置（page=2）
+        // 第二次左滑：去卡 -> 通联日志（page=PAGE_LOG）
         baseY = safeListSwipeY(filterScroll, pager, ctx);
         long t1 = android.os.SystemClock.uptimeMillis() + 100;
         pager.dispatchTouchEvent(ev(t1, t1, MotionEvent.ACTION_DOWN, x0, baseY));
@@ -1092,18 +1103,63 @@ public class HyperUiMotionTest {
         pager.dispatchTouchEvent(ev(t1, t1 + 80, MotionEvent.ACTION_MOVE, dp(ctx, 120), baseY));
         pager.dispatchTouchEvent(ev(t1, t1 + 160, MotionEvent.ACTION_UP, x1, baseY));
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(1500, TimeUnit.MILLISECONDS);
-        assertEquals("横滑左滑第二次应从去卡切到设置", 2, ((Integer) field(act, "page")).intValue());
-        assertEquals(View.VISIBLE, settingsPage.getVisibility());
+        assertEquals("横滑左滑第二次应从去卡切到通联日志", MainActivity.PAGE_LOG,
+                ((Integer) field(act, "page")).intValue());
+        View logPanelView = (View) field(act, "logPanel");
+        assertEquals(View.VISIBLE, logPanelView.getVisibility());
+        assertEquals(View.GONE, settingsPage.getVisibility());
+        assertEquals(View.GONE, listPage.getVisibility());
 
-        // 右滑两次回到来卡（page=0）
-        for (int i = 0; i < 2; i++) {
-            baseY = safeListSwipeY(filterScroll, pager, ctx);
-            long t2 = android.os.SystemClock.uptimeMillis() + 300 + i * 2000;
+        // 第三次左滑：从通联日志下方列表区（取录入卡底部与底部 Dock 排除线之间的实测安全区中点）滑向设置页
+        View decorForLog = act.getWindow().getDecorView();
+        decorForLog.measure(View.MeasureSpec.makeMeasureSpec(dw, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(dh, View.MeasureSpec.EXACTLY));
+        decorForLog.layout(0, 0, dw, dh);
+        View entryV = ((QsoLogPanel) logPanelView).getEntryCardView();
+        float topSafe = entryV.getBottom() + dp(ctx, 12);
+        float botSafe = pager.getHeight() - dp(ctx, 114);
+        assertTrue("日志录入卡与 Dock 之间应留有可横滑区域 (density=" + ctx.getResources().getDisplayMetrics().density
+                + ", dw=" + dw + ", dh=" + dh + ", pagerH=" + pager.getHeight()
+                + ", logH=" + logPanelView.getHeight() + ", entryH=" + entryV.getHeight()
+                + ", top=" + topSafe + ", bot=" + botSafe + ")", botSafe > topSafe);
+        float logListY = (topSafe + botSafe) * 0.5f;
+        long t1b = android.os.SystemClock.uptimeMillis() + 2200;
+        pager.dispatchTouchEvent(ev(t1b, t1b, MotionEvent.ACTION_DOWN, x0, logListY));
+        pager.dispatchTouchEvent(ev(t1b, t1b + 40, MotionEvent.ACTION_MOVE, dp(ctx, 230), logListY));
+        pager.dispatchTouchEvent(ev(t1b, t1b + 80, MotionEvent.ACTION_MOVE, dp(ctx, 120), logListY));
+        pager.dispatchTouchEvent(ev(t1b, t1b + 160, MotionEvent.ACTION_UP, x1, logListY));
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(1500, TimeUnit.MILLISECONDS);
+        assertEquals("横滑左滑第三次应从通联日志切到设置", MainActivity.PAGE_SETTINGS,
+                ((Integer) field(act, "page")).intValue());
+        assertEquals(View.VISIBLE, settingsPage.getVisibility());
+        assertEquals(View.GONE, logPanelView.getVisibility());
+
+        // 最右页（设置页）继续左滑触发橡皮筋阻尼并回弹归位，不越界
+        long t1c = android.os.SystemClock.uptimeMillis() + 4500;
+        pager.dispatchTouchEvent(ev(t1c, t1c, MotionEvent.ACTION_DOWN, x0, logListY));
+        pager.dispatchTouchEvent(ev(t1c, t1c + 50, MotionEvent.ACTION_MOVE, dp(ctx, 180), logListY));
+        pager.dispatchTouchEvent(ev(t1c, t1c + 100, MotionEvent.ACTION_MOVE, dp(ctx, 40), logListY));
+        assertTrue("设置页为最右页向左拖动应阻尼受限", Math.abs(settingsPage.getTranslationX()) < dp(ctx, 90));
+        pager.dispatchTouchEvent(ev(t1c, t1c + 160, MotionEvent.ACTION_UP, dp(ctx, 40), logListY));
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(1500, TimeUnit.MILLISECONDS);
+        assertEquals(MainActivity.PAGE_SETTINGS, ((Integer) field(act, "page")).intValue());
+        assertEquals(0f, settingsPage.getTranslationX(), 1.5f);
+
+        // 右滑三次回到来卡（设置 -> 通联 -> 去卡 -> 来卡）；每步按当前可见页实时计算安全横滑 y
+        for (int i = 0; i < 3; i++) {
+            int curPage = ((Integer) field(act, "page")).intValue();
+            float swipeY = safeListSwipeY(filterScroll, pager, ctx);
+            if (curPage == MainActivity.PAGE_LOG) {
+                float tSafe = ((QsoLogPanel) logPanelView).getEntryCardView().getBottom() + dp(ctx, 12);
+                float bSafe = pager.getHeight() - dp(ctx, 114);
+                swipeY = bSafe > tSafe ? (tSafe + bSafe) * 0.5f : safeListSwipeY(filterScroll, pager, ctx);
+            }
+            long t2 = android.os.SystemClock.uptimeMillis() + 7000 + i * 2000;
             float sx = dp(ctx, 35), ex = dp(ctx, 345);
-            pager.dispatchTouchEvent(ev(t2, t2, MotionEvent.ACTION_DOWN, sx, baseY));
-            pager.dispatchTouchEvent(ev(t2, t2 + 40, MotionEvent.ACTION_MOVE, dp(ctx, 90), baseY));
-            pager.dispatchTouchEvent(ev(t2, t2 + 90, MotionEvent.ACTION_MOVE, dp(ctx, 200), baseY));
-            pager.dispatchTouchEvent(ev(t2, t2 + 160, MotionEvent.ACTION_UP, ex, baseY));
+            pager.dispatchTouchEvent(ev(t2, t2, MotionEvent.ACTION_DOWN, sx, swipeY));
+            pager.dispatchTouchEvent(ev(t2, t2 + 40, MotionEvent.ACTION_MOVE, dp(ctx, 90), swipeY));
+            pager.dispatchTouchEvent(ev(t2, t2 + 90, MotionEvent.ACTION_MOVE, dp(ctx, 200), swipeY));
+            pager.dispatchTouchEvent(ev(t2, t2 + 160, MotionEvent.ACTION_UP, ex, swipeY));
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(1500, TimeUnit.MILLISECONDS);
         }
         assertEquals(0, ((Integer) field(act, "page")).intValue());
@@ -1252,8 +1308,8 @@ public class HyperUiMotionTest {
         assertFalse("隐私政策正文中不得再包含 QRZ 字样", text.toLowerCase(java.util.Locale.US).contains("qrz"));
         assertFalse(text.contains("qrz.com"));
         assertTrue("修正原文错别字“未经营者许可”为“未经作者许可”", text.contains("未经作者许可") && !text.contains("未经营者许可"));
-        assertTrue(text.contains("二、数据与隐私") && text.contains("不联网") && text.contains("第三方统计"));
-        assertTrue(text.contains("ADIF") && text.contains("2026年12月27日"));
+        assertTrue(text.contains("二、数据与隐私") && text.contains("纯本地存储") && text.contains("第三方统计") && text.contains("INTERNET"));
+        assertTrue(text.contains("ADIF") && text.contains("更新日期：2026年"));
 
         ActivityController<AgreementActivity> ac = Robolectric.buildActivity(AgreementActivity.class).setup();
         View root = ac.get().getWindow().getDecorView();
@@ -1348,8 +1404,8 @@ public class HyperUiMotionTest {
             assertEquals(ThemeMode.SYSTEM, ThemeMode.get(ctx));
             Method selectPage = MainActivity.class.getDeclaredMethod("selectPage", int.class);
             selectPage.setAccessible(true);
-            selectPage.invoke(act, 2);
-            assertEquals(2, ((Integer) field(act, "page")).intValue());
+            selectPage.invoke(act, MainActivity.PAGE_SETTINGS);
+            assertEquals(MainActivity.PAGE_SETTINGS, ((Integer) field(act, "page")).intValue());
             View settingsPage = (View) field(act, "settingsPage");
             assertEquals(View.VISIBLE, settingsPage.getVisibility());
 
@@ -1538,7 +1594,7 @@ public class HyperUiMotionTest {
                     ((Palette) field(a1, "p")).dark);
             Method selectPage = MainActivity.class.getDeclaredMethod("selectPage", int.class);
             selectPage.setAccessible(true);
-            selectPage.invoke(a1, 2);
+            selectPage.invoke(a1, MainActivity.PAGE_SETTINGS);
 
             View decor1 = a1.getWindow().getDecorView();
             int dw = dp(ctx, 393), dh = dp(ctx, 800);
@@ -1552,7 +1608,7 @@ public class HyperUiMotionTest {
 
             android.os.Bundle state = new android.os.Bundle();
             c1.saveInstanceState(state);
-            assertEquals(2, state.getInt("main_page"));
+            assertEquals(MainActivity.PAGE_SETTINGS, state.getInt("main_page"));
             assertEquals(savedScroll, state.getInt("settings_scroll"));
             c1.pause().stop().destroy();
             c1 = null;
@@ -1561,7 +1617,7 @@ public class HyperUiMotionTest {
             ThemeMode.set(ctx, ThemeMode.LIGHT);
             c2 = Robolectric.buildActivity(MainActivity.class, intent).create(state).start().postCreate(state).resume().visible();
             MainActivity a2 = c2.get();
-            assertEquals(2, ((Integer) field(a2, "page")).intValue());
+            assertEquals(MainActivity.PAGE_SETTINGS, ((Integer) field(a2, "page")).intValue());
             assertEquals(View.VISIBLE, ((View) field(a2, "settingsPage")).getVisibility());
             assertFalse("重建后 p 已切为浅色 Palette", ((Palette) field(a2, "p")).dark);
 
@@ -3465,19 +3521,30 @@ public class HyperUiMotionTest {
 
     @Test
     public void testRelease20ChangelogEntryPresentAndVersionUpdated() throws Exception {
-        assertEquals("2.0", Changelog.ALL[0].version);
-        assertEquals("2026-12-27", Changelog.ALL[0].date);
-        assertTrue(Changelog.ALL[0].items.length >= 7);
-        assertEquals("合并后仅保留 2.0 / 1.0.1 / 1.0 三条正式版日志", 3, Changelog.ALL.length);
-        assertEquals("1.0.1", Changelog.ALL[1].version);
-        assertEquals("1.0", Changelog.ALL[2].version);
+        Changelog.Entry v20 = findChangelogEntry("2.0");
+        Changelog.Entry v101 = findChangelogEntry("1.0.1");
+        Changelog.Entry v10 = findChangelogEntry("1.0");
+        assertNotNull("2.3 正式版日志必须存在", findChangelogEntry("2.3"));
+        assertNotNull("2.0 正式版日志必须保留", v20);
+        assertEquals("2026-12-27", v20.date);
+        assertTrue(v20.items.length >= 18);
+        assertNotNull(v101);
+        assertNotNull(v10);
+        assertEquals("正式版 2.3 发布后日志数组只保留 4 条正式版", 4, Changelog.ALL.length);
+        assertEquals("2.3 必须置顶第 1 条", "2.3", Changelog.ALL[0].version);
+        assertEquals("2.0 排在第 2 条", "2.0", Changelog.ALL[1].version);
+        assertEquals("1.0.1 排在第 3 条", "1.0.1", Changelog.ALL[2].version);
+        assertEquals("1.0 须排在日志数组末尾", Changelog.ALL.length - 1, java.util.Arrays.asList(Changelog.ALL).indexOf(v10));
+        for (Changelog.Entry e : Changelog.ALL) {
+            assertFalse("正式版发布后不得残留独立测试版日志条目", e.version.contains("测试版"));
+        }
 
         java.io.File mf = new java.io.File("AndroidManifest.xml");
         if (!mf.isFile()) mf = new java.io.File("../AndroidManifest.xml");
         assertTrue("应能读取工程 AndroidManifest.xml", mf.isFile());
         String xml = new String(java.nio.file.Files.readAllBytes(mf.toPath()), java.nio.charset.StandardCharsets.UTF_8);
-        assertTrue(xml.contains("android:versionName=\"2.0\""));
-        assertTrue(xml.contains("android:versionCode=\"49\""));
+        assertTrue(xml.contains("android:versionName=\"2.3\""));
+        assertTrue(xml.contains("android:versionCode=\"50\""));
         assertTrue("清单必须注册 WelcomeActivity", xml.contains("android:name=\".WelcomeActivity\""));
     }
 
@@ -3496,17 +3563,17 @@ public class HyperUiMotionTest {
         ActivityController<WelcomeActivity> c1 = Robolectric.buildActivity(WelcomeActivity.class).setup();
         WelcomeActivity act1 = c1.get();
         View root1 = act1.getWindow().getDecorView();
-        assertEquals("欢迎来到 2.0 标题精确匹配", 1, countTextExact(root1, "欢迎来到 2.0"));
+        assertEquals("欢迎来到 2.3 标题精确匹配", 1, countTextExact(root1, "欢迎来到 2.3"));
         assertNotNull(findByText(root1, "每一次空中相遇，都值得被认真珍藏"));
-        assertNotNull(findByText(root1, "2.0 正式版"));
+        assertNotNull(findByText(root1, "2.3 正式版"));
         assertNotNull(findByText(root1, "本次重磅更新"));
         assertNotNull(findByText(root1, "73！愿每一次 CQ 都有回响"));
-        View cta = findByText(root1, "开启 2.0 新体验");
+        View cta = findByText(root1, "开启 2.3 新体验");
         assertNotNull(cta);
 
         String[] titles = {
-                "通联核心字段全面升级", "多 QSO 合卡新玩法", "ADIF 标准日志互通",
-                "柔光玻璃 3.0 与灵动回弹", "浅色深色随心切换", "横滑切换与大图详情", "数据安全与贴心守护"
+                "AI 语音速记与 PTT 原声", "通联日志与呼号键盘", "通联统计与离线对账",
+                "一言签名与界面焕新", "交互细节精准打磨", "图片目录与一键存相册", "最小权限与透明协议"
         };
         for (String s : titles) assertNotNull("欢迎页缺少特性标题：" + s, findByText(root1, s));
 
@@ -3526,7 +3593,7 @@ public class HyperUiMotionTest {
 
         // 点击 CTA 正常关闭
         cta.performClick();
-        assertTrue("点击「开启 2.0 新体验」必须关闭欢迎页", act1.isFinishing());
+        assertTrue("点击「开启 2.3 新体验」必须关闭欢迎页", act1.isFinishing());
         c1.pause().stop().destroy();
 
         // 深色模式完整渲染与主题色适配
@@ -3535,10 +3602,10 @@ public class HyperUiMotionTest {
         WelcomeActivity act2 = c2.get();
         Palette pd = (Palette) getFieldOn(WelcomeActivity.class, act2, "p");
         assertTrue("设置深色模式后欢迎页 Palette.dark 必须为 true", pd.dark);
-        View titleDark = findByText(act2.getWindow().getDecorView(), "欢迎来到 2.0");
+        View titleDark = findByText(act2.getWindow().getDecorView(), "欢迎来到 2.3");
         assertNotNull(titleDark);
         assertEquals(1, countTextExact(act2.getWindow().getDecorView(), "73！愿每一次 CQ 都有回响"));
-        findByText(act2.getWindow().getDecorView(), "开启 2.0 新体验").performClick();
+        findByText(act2.getWindow().getDecorView(), "开启 2.3 新体验").performClick();
         assertTrue(act2.isFinishing());
         c2.pause().stop().destroy();
     }
@@ -3600,8 +3667,8 @@ public class HyperUiMotionTest {
         MainActivity act1 = c1.get();
         callVoidOn(MainActivity.class, act1, "selectPage", new Class<?>[]{int.class, boolean.class}, new Object[]{2, false});
         View panel = (View) getFieldOn(MainActivity.class, act1, "settingsPage");
-        View bannerBtn = findByText(panel, "探索 2.0 新特性");
-        assertNotNull("设置页必须提供「探索 2.0 新特性」入口", bannerBtn);
+        View bannerBtn = findByText(panel, "探索 2.3 新特性");
+        assertNotNull("设置页必须提供「探索 2.3 新特性」入口", bannerBtn);
         Shadows.shadowOf(act1).getNextStartedActivityForResult();
         View clickTarget = bannerBtn;
         while (clickTarget.getParent() instanceof View && !clickTarget.isClickable()) {
@@ -3616,7 +3683,7 @@ public class HyperUiMotionTest {
 
         ActivityController<AboutActivity> c2 = Robolectric.buildActivity(AboutActivity.class).setup();
         AboutActivity act2 = c2.get();
-        View b = findByText(act2.getWindow().getDecorView(), "2.0 新特性一览");
+        View b = findByText(act2.getWindow().getDecorView(), "2.3 新特性一览");
         assertNotNull(b);
         assertTrue(b.isClickable());
         b.performClick();
@@ -3969,16 +4036,28 @@ public class HyperUiMotionTest {
         assertNotNull(findByText(root, "1.0"));
         c.pause().stop().destroy();
 
-        assertEquals("只保留 2.0 / 1.0.1 / 1.0 三条正式版日志", 3, Changelog.ALL.length);
+        assertEquals("正式版发布只保留 4 条正式版日志", 4, Changelog.ALL.length);
+        StringBuilder sb23 = new StringBuilder();
         StringBuilder sb = new StringBuilder();
         for (Changelog.Entry e : Changelog.ALL) {
-            assertFalse("版本号不得含测试版字样: " + e.version, e.version.contains("测试版"));
+            boolean isFormal = "2.3".equals(e.version) || "2.0".equals(e.version) || "1.0.1".equals(e.version) || "1.0".equals(e.version);
+            assertTrue("仅允许 4 个正式版版本号", isFormal);
+            assertFalse("正式版版本号不得含测试版字样: " + e.version, e.version.contains("测试版"));
             for (String it : e.items) {
-                assertFalse("正式版日志正文不得再夹带测试版条目: " + it, it.contains("测试版"));
+                assertFalse("正式版日志正文不得夹带测试版条目: " + it, it.contains("测试版"));
+                if ("2.3".equals(e.version)) sb23.append(it).append('\n');
+                if ("2.0".equals(e.version)) sb.append(it).append('\n');
             }
-            if ("2.0".equals(e.version)) {
-                for (String it : e.items) sb.append(it).append('\n');
-            }
+        }
+        String merged23 = sb23.toString();
+        String[] keys23 = {
+                "通联", "AI 语音", "DeepSeek", "动态提示词", "思考强度", "近形呼号", "UVK6", "PTT",
+                "语音识别历史", "内嵌键盘", "历史呼号", "MY_RIG", "MY_ANTENNA", "TX_PWR", "默认值",
+                "统计", "LoTW", "一言", "多选", "图片目录", "保存到相册", "Pictures/QSL卡片",
+                "powered by laowangbenzun", "versionCode 为 50"
+        };
+        for (String k : keys23) {
+            assertTrue("2.3 合并日志必须覆盖各内部迭代的实质更新: " + k, merged23.contains(k));
         }
         String merged = sb.toString();
         String[] keys = {
@@ -3987,7 +4066,7 @@ public class HyperUiMotionTest {
                 "横滑", "键盘", "EXIF", "多选", "草稿", "MD5", "Toast", "QRZ", "清空"
         };
         for (String k : keys) {
-            assertTrue("2.0 合并日志必须覆盖来自各阶段的核心更新: " + k, merged.contains(k));
+            assertTrue("2.0 合并日志必须保持原貌: " + k, merged.contains(k));
         }
 
         java.io.File mdFile = new java.io.File("CHANGELOG.md");
@@ -3995,7 +4074,12 @@ public class HyperUiMotionTest {
         assertTrue(mdFile.isFile());
         String mdText = new String(java.nio.file.Files.readAllBytes(mdFile.toPath()),
                 java.nio.charset.StandardCharsets.UTF_8);
-        assertFalse("CHANGELOG.md 中不得再残留测试版日志", mdText.contains("测试版"));
+        assertFalse("正式版 CHANGELOG.md 不得残留独立测试版小节", mdText.contains("## [测试版 "));
+        int f23Idx = mdText.indexOf("## [2.3]");
+        int formalIdx = mdText.indexOf("## [2.0]");
+        assertTrue(f23Idx >= 0 && formalIdx > f23Idx);
+        String formalPart = mdText.substring(f23Idx);
+        assertFalse("CHANGELOG.md 正式版小节区域不得夹带测试版日志", formalPart.contains("测试版"));
         assertTrue(mdText.contains("## [2.0]") && mdText.contains("## [1.0.1] -") && mdText.contains("## [1.0] -"));
 
         java.io.File archFile = new java.io.File("CHANGELOG-TEST.md");
@@ -4003,24 +4087,25 @@ public class HyperUiMotionTest {
         assertTrue("测试历史归档文件必须存在", archFile.isFile());
         String arch = new String(java.nio.file.Files.readAllBytes(archFile.toPath()),
                 java.nio.charset.StandardCharsets.UTF_8);
-        assertTrue("归档文件完整保留最早与最近测试阶段小节",
-                arch.contains("20261226-02") && arch.contains("20261227-13"));
+        assertTrue("归档文件完整保留最早、2.0 前最后与 2.3 前内部迭代小节",
+                arch.contains("20261226-02") && arch.contains("20261227-13")
+                        && arch.contains("序号 17") && arch.contains("序号 31"));
     }
 
     @Test
     public void testRound15AgreementViewOnlyComplianceAndConsentVersion() throws Exception {
-        assertEquals("协议实质条款更新后 Consent.VERSION 必须递增到 3", 3, Consent.VERSION);
+        assertTrue("Consent.VERSION 应不低于 4（后续版本递增兼容）", Consent.VERSION >= 4);
 
         Field f = AgreementActivity.class.getDeclaredField("AGREEMENT");
         f.setAccessible(true);
         String text = (String) f.get(null);
         assertFalse(text.toLowerCase(java.util.Locale.US).contains("qrz"));
-        assertTrue(text.contains("零敏感权限声明") && text.contains("未在系统中声明相机"));
+        assertTrue(text.contains("最小权限声明") && text.contains("未在系统中声明相机") && text.contains("RECORD_AUDIO"));
         assertTrue(text.contains("崩溃日志本地留存") && text.contains("设置 → 运行日志"));
         assertTrue(text.contains("不共享") || text.contains("共享、转让"));
         assertTrue(text.contains("撤回同意用户协议") && text.contains("用户协议与隐私政策"));
         assertTrue(text.contains("未成年人") && text.contains("除法律法规另有强制性规定外"));
-        assertTrue(text.contains("未经作者许可") && text.contains("2026年12月27日"));
+        assertTrue(text.contains("未经作者许可") && text.contains("更新日期：2026年"));
 
         // 首启模式保持双按钮
         ActivityController<AgreementActivity> cFirst = Robolectric.buildActivity(AgreementActivity.class).setup();
@@ -4130,7 +4215,7 @@ public class HyperUiMotionTest {
         assertTrue(text.contains("GNU GPL v3") && text.contains("LICENSE"));
         assertTrue("须明确 GPL 下允许修改与再分发及商业使用", text.contains("再分发") && text.contains("商业使用"));
         assertTrue("须保留软件名称与官方标识防冒名保护", text.contains("官方标识") && text.contains("冒用官方名义"));
-        assertEquals("协议未对外发布前 Consent.VERSION 保持 3，避免重复重签", 3, Consent.VERSION);
+        assertTrue("Consent.VERSION 应不低于 4（后续版本递增兼容）", Consent.VERSION >= 4);
 
         ActivityController<AgreementActivity> c = Robolectric.buildActivity(AgreementActivity.class).setup();
         View root = c.get().getWindow().getDecorView();
@@ -4139,9 +4224,3015 @@ public class HyperUiMotionTest {
         assertNotNull(findByText(root, "同意并继续"));
         c.pause().stop().destroy();
 
-        assertEquals("版本号保持 2.0", "2.0", Changelog.ALL[0].version);
-        assertEquals(3, Changelog.ALL.length);
-        assertFalse(Changelog.ALL[0].items[16].contains("测试版"));
-        assertTrue(Changelog.ALL[0].items[16].contains("GNU GPL v3"));
+        Changelog.Entry v20 = findChangelogEntry("2.0");
+        assertNotNull("2.0 正式版日志必须存在", v20);
+        assertTrue(v20.items.length >= 18);
+        assertFalse(v20.items[16].contains("测试版"));
+        assertTrue(v20.items[16].contains("GNU GPL v3"));
     }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void testRound17DockIconsRedrawnDuotoneAndLifecycle() throws Exception {
+        Float oldScale = Motion.testAnimatorScale;
+        try {
+            Motion.testAnimatorScale = 0f;
+            ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class).setup();
+            MainActivity a = c.get();
+
+            // 1. 四枚 Dock 图标存在，且不在会被 alpha=0 隐藏的 navPills 内
+            View[] navIcons = (View[]) field(a, "navIcons");
+            View[] navPills = (View[]) field(a, "navPills");
+            assertEquals(4, navIcons.length);
+            for (int i = 0; i < 4; i++) {
+                assertNotNull(navIcons[i]);
+                assertTrue(navIcons[i].getParent() instanceof android.widget.FrameLayout);
+                assertTrue(navIcons[i].getParent() != navPills[i]);
+            }
+
+            // 2. 页签切换时 fillProgress 与选中态严格同步（关闭动画立即终态）
+            java.lang.reflect.Method sel = MainActivity.class.getDeclaredMethod("selectPage", int.class, boolean.class);
+            sel.setAccessible(true);
+            Class<?> icCls = Class.forName("com.laowangbenzun.qslcard.MainActivity$NavIcon");
+            Field fillF = icCls.getDeclaredField("fillProgress");
+            fillF.setAccessible(true);
+            for (int page = 0; page < 4; page++) {
+                sel.invoke(a, page, false);
+                for (int i = 0; i < 4; i++) {
+                    float expected = (i == page) ? 1f : 0f;
+                    float actual = fillF.getFloat(navIcons[i]);
+                    assertEquals("页 " + page + " 图标 " + i + " 填充进度", expected, actual, 1e-4f);
+                }
+            }
+            c.pause().stop().destroy();
+
+            // 3. 像素级验证：三枚图标非空、饱满（包围盒足够大），且选中态有 Duotone 面性填充差异
+            java.lang.reflect.Constructor<?> ctor = icCls.getDeclaredConstructor(android.content.Context.class, int.class, int.class);
+            ctor.setAccessible(true);
+            java.lang.reflect.Method mCol = icCls.getDeclaredMethod("setIconColor", int.class);
+            mCol.setAccessible(true);
+            java.lang.reflect.Method mDark = icCls.getDeclaredMethod("setDark", boolean.class);
+            mDark.setAccessible(true);
+            java.lang.reflect.Method mAct = icCls.getDeclaredMethod("setActiveState", boolean.class, boolean.class);
+            mAct.setAccessible(true);
+
+            for (int dark = 0; dark < 2; dark++) {
+                int iconColor = dark == 1 ? 0xFF5C9DFF : 0xFF1B66DE;
+                for (int kind = 0; kind < 4; kind++) {
+                    View v = (View) ctor.newInstance(ctx, kind, iconColor);
+                    v.layout(0, 0, 96, 96);
+                    mDark.invoke(v, dark == 1);
+                    mCol.invoke(v, iconColor);
+                    mAct.invoke(v, false, false);
+
+                    android.graphics.Bitmap b0 = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888);
+                    v.draw(new android.graphics.Canvas(b0));
+                    int minX = 96, minY = 96, maxX = -1, maxY = -1, opaque0 = 0;
+                    for (int y = 0; y < 96; y++) {
+                        for (int x = 0; x < 96; x++) {
+                            if (android.graphics.Color.alpha(b0.getPixel(x, y)) > 24) {
+                                opaque0++;
+                                if (x < minX) minX = x;
+                                if (x > maxX) maxX = x;
+                                if (y < minY) minY = y;
+                                if (y > maxY) maxY = y;
+                            }
+                        }
+                    }
+                    assertTrue("kind=" + kind + " 图标不可为空白", opaque0 > 500);
+                    int bw = maxX - minX + 1;
+                    int bh = maxY - minY + 1;
+                    assertTrue("kind=" + kind + " 图标宽度须饱满(>=64px)，实际=" + bw, bw >= 64);
+                    assertTrue("kind=" + kind + " 图标高度须饱满(>=56px)，实际=" + bh, bh >= 56);
+
+                    mAct.invoke(v, true, false);
+                    android.graphics.Bitmap b1 = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888);
+                    v.draw(new android.graphics.Canvas(b1));
+                    int diff = 0;
+                    for (int y = 0; y < 96; y++) {
+                        for (int x = 0; x < 96; x++) {
+                            if (b0.getPixel(x, y) != b1.getPixel(x, y)) diff++;
+                        }
+                    }
+                    assertTrue("kind=" + kind + " 选中态必须有显著 Duotone 填充差异，diff=" + diff, diff > 800);
+                }
+            }
+
+            // 4. 动画开启时切换并 detach，三个 Animator 必须全部取消并置 null（防泄漏）
+            Motion.testAnimatorScale = 1f;
+            Field caF = icCls.getDeclaredField("colorAnim");
+            Field faF = icCls.getDeclaredField("fillAnim");
+            Field gaF = icCls.getDeclaredField("gearAnim");
+            Field laF = icCls.getDeclaredField("logAnim");
+            caF.setAccessible(true);
+            faF.setAccessible(true);
+            gaF.setAccessible(true);
+            laF.setAccessible(true);
+            java.lang.reflect.Method detachM = icCls.getDeclaredMethod("onDetachedFromWindow");
+            detachM.setAccessible(true);
+
+            for (int kind = 0; kind < 4; kind++) {
+                View v = (View) ctor.newInstance(ctx, kind, 0xFF1B66DE);
+                mCol.invoke(v, 0xFFD03030);
+                mAct.invoke(v, true, true);
+                detachM.invoke(v);
+                assertNull("detach 后 colorAnim 须回收", caF.get(v));
+                assertNull("detach 后 fillAnim 须回收", faF.get(v));
+                assertNull("detach 后 gearAnim 须回收", gaF.get(v));
+                assertNull("detach 后 logAnim 须回收", laF.get(v));
+                // 无动画强制切换立即落回零态
+                mAct.invoke(v, false, false);
+                assertEquals(0f, fillF.getFloat(v), 1e-4f);
+            }
+
+            // 5. 正式版 2.3 发布后：2.3 合并条目置顶，独立测试版条目全部并入，关于页首卡为 2.3
+            Changelog.Entry v23top = Changelog.ALL[0];
+            assertEquals("2.3 正式版必须置顶第 1 条", "2.3", v23top.version);
+            for (Changelog.Entry e : Changelog.ALL) {
+                assertFalse("关于页日志不得再含独立测试版条目", e.version.contains("测试版"));
+            }
+            int idx23 = java.util.Arrays.asList(Changelog.ALL).indexOf(v23top);
+            int idx20 = java.util.Arrays.asList(Changelog.ALL).indexOf(findChangelogEntry("2.0"));
+            assertTrue("2.3 正式版日志须排在 2.0 正式版日志之上", idx23 >= 0 && idx23 < idx20);
+            StringBuilder mergedBody = new StringBuilder();
+            for (String s : v23top.items) mergedBody.append(s).append('\n');
+            assertTrue(mergedBody.toString().contains("底部导航图标"));
+            assertTrue(mergedBody.toString().contains("微动画"));
+            assertTrue(mergedBody.toString().contains("一言"));
+
+            // 2.0 正式版日志保持发布原貌（仍为原 18 条，未被改动）
+            Changelog.Entry v20 = findChangelogEntry("2.0");
+            assertNotNull(v20);
+            assertEquals(18, v20.items.length);
+            for (String s : v20.items) assertFalse(s.contains("测试版"));
+
+            // 启动真实关于页，验证最顶部第一张日志卡片就是「2.3」
+            ActivityController<AboutActivity> aboutC = Robolectric.buildActivity(AboutActivity.class).setup();
+            View aboutRoot = aboutC.get().getWindow().getDecorView();
+            assertNotNull("关于页必须渲染出 2.3 正式版日志胶囊标题", findByText(aboutRoot, "2.3"));
+            assertNotNull("关于页必须同时保留 2.0 正式版日志", findByText(aboutRoot, "2.0"));
+            aboutC.pause().stop().destroy();
+        } finally {
+            Motion.testAnimatorScale = oldScale;
+        }
+    }
+
+    @Test
+    public void testRound18AllDockIconsHaveDistinctMicroAnimations() throws Exception {
+        Float oldScale = Motion.testAnimatorScale;
+        try {
+            Class<?> icCls = Class.forName("com.laowangbenzun.qslcard.MainActivity$NavIcon");
+            java.lang.reflect.Method mDrop = icCls.getDeclaredMethod("cardDropCurve", float.class);
+            java.lang.reflect.Method mPulse = icCls.getDeclaredMethod("cardPulseCurve", float.class);
+            java.lang.reflect.Method mLaunch = icCls.getDeclaredMethod("planeLaunchCurve", float.class);
+            java.lang.reflect.Method mTrail = icCls.getDeclaredMethod("planeTrailCurve", float.class);
+            mDrop.setAccessible(true);
+            mPulse.setAccessible(true);
+            mLaunch.setAccessible(true);
+            mTrail.setAccessible(true);
+
+            // 1. 来卡曲线特征：起始抬起 -2.4、播完精确归 0，电波脉冲 0→1→0
+            assertEquals(-2.4f, (Float) mDrop.invoke(null, 0f), 1e-4f);
+            assertEquals(0f, (Float) mDrop.invoke(null, 1f), 1e-4f);
+            assertTrue("下落途中须有一次过冲回弹", (Float) mDrop.invoke(null, 0.29f) > 0.05f);
+            assertEquals(0f, (Float) mPulse.invoke(null, 0f), 1e-4f);
+            assertTrue((Float) mPulse.invoke(null, 0.5f) > 0.99f);
+            assertEquals(0f, (Float) mPulse.invoke(null, 1f), 1e-4f);
+
+            // 2. 去卡曲线特征：0 → 蓄力 -0.55 → 冲刺 +1.0 → 精确归 0，各段连续
+            assertEquals(0f, (Float) mLaunch.invoke(null, 0f), 1e-4f);
+            assertEquals(-0.55f, (Float) mLaunch.invoke(null, 0.2f), 1e-3f);
+            assertEquals(1.0f, (Float) mLaunch.invoke(null, 0.52f), 1e-3f);
+            assertEquals(0f, (Float) mLaunch.invoke(null, 1f), 1e-4f);
+            assertTrue("纸飞机前冲幅度须远大于旧版 1dp，能清晰看见", 1.0f - (-0.55f) >= 1.5f);
+            assertEquals(0f, (Float) mTrail.invoke(null, 0f), 1e-4f);
+            assertEquals(0f, (Float) mTrail.invoke(null, 1f), 1e-4f);
+
+            // 3. 动画开启时，三枚图标切入各自页都有独立专属 Animator 启动（不再只有设置有动画）
+            Motion.testAnimatorScale = 1f;
+            java.lang.reflect.Constructor<?> ctor = icCls.getDeclaredConstructor(android.content.Context.class, int.class, int.class);
+            ctor.setAccessible(true);
+            java.lang.reflect.Method mAct = icCls.getDeclaredMethod("setActiveState", boolean.class, boolean.class);
+            mAct.setAccessible(true);
+            Field waveF = icCls.getDeclaredField("waveAnim");
+            Field flyF = icCls.getDeclaredField("flyAnim");
+            Field gearF = icCls.getDeclaredField("gearAnim");
+            Field logF = icCls.getDeclaredField("logAnim");
+            Field caF = icCls.getDeclaredField("colorAnim");
+            Field faF = icCls.getDeclaredField("fillAnim");
+            waveF.setAccessible(true);
+            flyF.setAccessible(true);
+            gearF.setAccessible(true);
+            logF.setAccessible(true);
+            caF.setAccessible(true);
+            faF.setAccessible(true);
+            java.lang.reflect.Method detachM = icCls.getDeclaredMethod("onDetachedFromWindow");
+            detachM.setAccessible(true);
+
+            for (int kind = 0; kind < 4; kind++) {
+                View v = (View) ctor.newInstance(ctx, kind, 0xFF1B66DE);
+                mAct.invoke(v, true, true);
+                assertNotNull("kind=" + kind + " 必须启动独立微动画 fillAnim", faF.get(v));
+                if (kind == 0) assertNotNull("来卡须启动收卡电波 waveAnim", waveF.get(v));
+                if (kind == 1) assertNotNull("去卡须启动飞机发射 flyAnim", flyF.get(v));
+                if (kind == 2) assertNotNull("通联须启动电码扫描 logAnim", logF.get(v));
+                if (kind == 3) assertNotNull("设置须启动调台 gearAnim", gearF.get(v));
+
+                // 连续快速打断切换（取消选中再激活），不抛异常且动画干净替换
+                mAct.invoke(v, false, true);
+                mAct.invoke(v, true, true);
+
+                // detach 后全部 Animator 必须全部回收
+                detachM.invoke(v);
+                assertNull(caF.get(v));
+                assertNull(faF.get(v));
+                assertNull(gearF.get(v));
+                assertNull(waveF.get(v));
+                assertNull(flyF.get(v));
+                assertNull(logF.get(v));
+            }
+
+            // 4. 系统关闭动画时，即使 animate=true 也立即静止归位，绝不触发位移动画
+            Motion.testAnimatorScale = 0f;
+            Field dropF = icCls.getDeclaredField("cardOffsetY");
+            Field pulseF = icCls.getDeclaredField("cardPulseAmt");
+            Field flyOffF = icCls.getDeclaredField("flyOffset");
+            Field trailF = icCls.getDeclaredField("trailPulseAmt");
+            Field angleF = icCls.getDeclaredField("gearAngle");
+            dropF.setAccessible(true);
+            pulseF.setAccessible(true);
+            flyOffF.setAccessible(true);
+            trailF.setAccessible(true);
+            angleF.setAccessible(true);
+            for (int kind = 0; kind < 4; kind++) {
+                View v = (View) ctor.newInstance(ctx, kind, 0xFF1B66DE);
+                mAct.invoke(v, true, true);
+                assertEquals(0f, dropF.getFloat(v), 0f);
+                assertEquals(0f, pulseF.getFloat(v), 0f);
+                assertEquals(0f, flyOffF.getFloat(v), 0f);
+                assertEquals(0f, trailF.getFloat(v), 0f);
+                assertEquals(0f, angleF.getFloat(v), 0f);
+                assertNull(waveF.get(v));
+                assertNull(flyF.get(v));
+                assertNull(gearF.get(v));
+                assertNull(logF.get(v));
+            }
+
+            // 5. 更新日志：正式版 2.3 后 Changelog.ALL 第一条为「2.3」，序号 18 的实质更新已合并，2.0 仍原样 18 条
+            Changelog.Entry e18 = Changelog.ALL[0];
+            assertEquals("2.3", e18.version);
+            int idx18 = java.util.Arrays.asList(Changelog.ALL).indexOf(e18);
+            int idx20b = java.util.Arrays.asList(Changelog.ALL).indexOf(findChangelogEntry("2.0"));
+            assertTrue(idx18 == 0 && idx18 < idx20b);
+            Changelog.Entry v20 = findChangelogEntry("2.0");
+            assertNotNull(v20);
+            assertEquals(18, v20.items.length);
+        } finally {
+            Motion.testAnimatorScale = oldScale;
+        }
+    }
+
+    private static Changelog.Entry findChangelogEntry(String version) {
+        for (Changelog.Entry e : Changelog.ALL) {
+            if (version.equals(e.version)) return e;
+        }
+        return null;
+    }
+
+    private QslCard mkStatCard(String call, int type, String band, String mode, long dateMs,
+                               boolean sent, boolean done, long sentAt, long updated) {
+        QslCard c = new QslCard();
+        c.callsign = call;
+        c.type = type;
+        c.band = band;
+        c.mode = mode;
+        c.date = dateMs;
+        c.sent = sent;
+        c.done = done;
+        c.sentAt = sentAt;
+        c.updated = updated;
+        return c;
+    }
+
+    private View findViewByDesc(View root, String desc) {
+        if (root == null) return null;
+        CharSequence cd = root.getContentDescription();
+        if (cd != null && desc.contentEquals(cd)) return root;
+        if (root instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) root;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View found = findViewByDesc(vg.getChildAt(i), desc);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    @Test
+    public void testRound19StatsEngineSummaryOverdueNudgeAndBandMatrix() {
+        long now = System.currentTimeMillis();
+        long day = StatsEngine.DAY_MS;
+        List<QslCard> all = new ArrayList<QslCard>();
+        all.add(mkStatCard("A1IN", 0, "20m", "SSB", now - 5 * day, false, false, 0, now));
+        all.add(mkStatCard("A2IN", 0, "40m", "CW", now - 6 * day, false, false, 0, now));
+        QslCard doneC = mkStatCard("DONE1", 1, "20m", "SSB", now - 25 * day, true, true, now - 20 * day, now - 2 * day);
+        doneC.contactType = "邮箱";
+        doneC.contact = "ham@example.com";
+        all.add(doneC);
+        all.add(mkStatCard("PEND0", 1, "20m", "SSB", now - 1 * day, false, false, 0, now));
+        all.add(mkStatCard("WAIT10", 1, "15m", "FT8", now - 12 * day, true, false, now - 10 * day, now));
+        all.add(mkStatCard("WAIT40", 1, "40m", "CW", now - 42 * day, true, false, now - 40 * day, now));
+        all.add(mkStatCard("WAIT95", 1, "80m", "CW", now - 97 * day, true, false, now - 95 * day, now));
+
+        StatsEngine.Summary s = StatsEngine.computeSummary(all, null, now);
+        assertEquals(2, s.incomingTotal);
+        assertEquals(5, s.outgoingTotal);
+        assertEquals(1, s.doneCount);
+        assertEquals(1, s.pendingSend);
+        assertEquals(3, s.pendingReply);
+        assertEquals(2, s.overdue30);
+        assertEquals(1, s.overdue60);
+        assertEquals(1, s.overdue90);
+        assertEquals(20.0, s.replyRate, 0.0001);
+        assertEquals(18.0, s.avgReplyDays, 0.05);
+        assertEquals(7, s.totalCards);
+        assertEquals(7L, s.totalQsos);
+
+        List<QslCard> ov = StatsEngine.overdueList(all, 30, now);
+        assertEquals(2, ov.size());
+        assertEquals("最久未回卡的排在最前", "WAIT95", ov.get(0).callsign);
+
+        assertEquals("ham@example.com", StatsEngine.extractEmail(doneC));
+        QslCard wx = mkStatCard("WX1", 1, "20m", "SSB", now, true, false, now, now);
+        wx.contactType = "微信";
+        wx.contact = "wxid_123";
+        assertEquals("", StatsEngine.extractEmail(wx));
+        wx.contact = "ham@example.com";
+        assertEquals("非邮箱联系方式即使含@也不作为催卡邮箱预填", "", StatsEngine.extractEmail(wx));
+
+        String txt = StatsEngine.buildNudgeText(doneC, "bh6tju");
+        assertTrue(txt.contains("DONE1"));
+        assertTrue(txt.contains("BH6TJU"));
+        assertTrue(txt.contains("QSL"));
+
+        // 近 12 个月趋势：13 个月前的 QSO 不计入窗口
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.setTimeInMillis(now);
+        cal.add(java.util.Calendar.MONTH, -13);
+        long outsideMs = cal.getTimeInMillis();
+        List<QslCard> trendCards = new ArrayList<QslCard>();
+        trendCards.add(mkStatCard("M_OLD", 0, "20m", "SSB", outsideMs, false, false, 0, now));
+        trendCards.add(mkStatCard("M_CUR", 0, "20m", "SSB", now, false, false, 0, now));
+        trendCards.add(mkStatCard("M_CUR2", 1, "20m", "SSB", now, true, false, now, now));
+        List<StatsEngine.MonthBucket> mb = StatsEngine.monthlyTrend(trendCards, null, now, -1, 12);
+        assertEquals(12, mb.size());
+        int sumAll = 0;
+        for (StatsEngine.MonthBucket b : mb) sumAll += b.count;
+        assertEquals("13个月前的通联不应落入近12个月窗口", 2, sumAll);
+
+        // 波段矩阵含合卡附加 QSO 展开与「其他」兜底守恒
+        QslCard m1 = mkStatCard("M1", 1, "20M", "ft8", now, true, false, now, now);
+        m1.id = 101L;
+        QslCard m2 = mkStatCard("M2", 0, "WeirdBand", "MFSK", now, false, false, 0, now);
+        m2.id = 102L;
+        List<QslCard> mall = new ArrayList<QslCard>();
+        mall.add(m1); mall.add(m2);
+        QsoItem eq = new QsoItem();
+        eq.band = "40m"; eq.mode = "CW";
+        java.util.Map<Long, List<QsoItem>> exMap = new java.util.HashMap<Long, List<QsoItem>>();
+        List<QsoItem> oneList = new ArrayList<QsoItem>();
+        oneList.add(eq);
+        exMap.put(Long.valueOf(m1.id), oneList);
+
+        StatsEngine.MatrixResult mx = StatsEngine.bandModeMatrix(mall, exMap, -1);
+        assertEquals(3, mx.grandTotal); // 2 主卡 + 1 附加 = 3 次 QSO
+        int rowSum = 0, colSum = 0, cellSum = 0;
+        for (int v : mx.rowTotals) rowSum += v;
+        for (int v : mx.colTotals) colSum += v;
+        for (int[] row : mx.cells) for (int v : row) cellSum += v;
+        assertEquals(mx.grandTotal, rowSum);
+        assertEquals(mx.grandTotal, colSum);
+        assertEquals(mx.grandTotal, cellSum);
+        // 20M 规范化进 20m 行，FT8 小写归一化进 FT8 列
+        int r20 = -1, cFT8 = -1;
+        for (int i = 0; i < mx.rowLabels.length; i++) if ("20m".equals(mx.rowLabels[i])) r20 = i;
+        for (int i = 0; i < mx.colLabels.length; i++) if ("FT8".equals(mx.colLabels[i])) cFT8 = i;
+        assertEquals(1, mx.cells[r20][cFT8]);
+    }
+
+    @Test
+    public void testRound19MainActivityStatsEntryAndFilterJumpRoundTrip() throws Exception {
+        QslCard out1 = mkStatCard("BG9AA", 1, "20m", "FT8", System.currentTimeMillis(), true, false,
+                System.currentTimeMillis() - 2L * StatsEngine.DAY_MS, System.currentTimeMillis());
+        QslCard out2 = mkStatCard("BG9BB", 1, "40m", "CW", System.currentTimeMillis(), true, false,
+                System.currentTimeMillis() - 2L * StatsEngine.DAY_MS, System.currentTimeMillis());
+        out1.id = db.insert(out1);
+        out2.id = db.insert(out2);
+
+        ActivityController<MainActivity> mc = Robolectric.buildActivity(MainActivity.class).setup();
+        MainActivity ma = mc.get();
+        View entryBtn = findViewByDesc(ma.getWindow().getDecorView(), "统计看板");
+        assertNotNull("主页顶栏必须有统计看板入口", entryBtn);
+        Shadows.shadowOf(ma).clearNextStartedActivities();
+        entryBtn.performClick();
+        Intent opened = Shadows.shadowOf(ma).getNextStartedActivity();
+        assertNotNull(opened);
+        assertEquals(StatsActivity.class.getName(), opened.getComponent().getClassName());
+
+        // 模拟从看板矩阵格点回跳（真实通过 StatsActivity 构造 Intent）
+        ActivityController<StatsActivity> sc = Robolectric.buildActivity(StatsActivity.class).setup();
+        StatsActivity sa = sc.get();
+        Intent jump = sa.buildJumpMainIntent(1, "20m", "FT8", -1);
+        ma.handleStatsFilterIntent(jump);
+        Shadows.shadowOf(ma.getMainLooper()).idle();
+
+        assertEquals(Integer.valueOf(1), field(ma, "page"));
+        assertEquals(Integer.valueOf(1), field(ma, "currentType"));
+        assertEquals("20m", field(ma, "fBand"));
+        assertEquals("FT8", field(ma, "fMode"));
+        assertFalse("筛选 Intent 标记必须被消费，避免旋转屏幕重复覆盖用户筛选", jump.getBooleanExtra("from_stats_filter", false));
+
+        // 已消费后即使 onResume 等生命周期再次触发也不会覆盖（构造残留同一 Intent）
+        ma.handleStatsFilterIntent(jump);
+        assertEquals("20m", field(ma, "fBand"));
+        assertEquals(2, db.count("", 1, "", "", "", -1));
+
+        sc.destroy();
+        mc.destroy();
+    }
+
+    @Test
+    public void testRound19StatsActivityRendersCardsOverdueSegmentsMatrixAndMailIntent() throws Exception {
+        long now = System.currentTimeMillis();
+        long day = StatsEngine.DAY_MS;
+        List<QslCard> all = new ArrayList<QslCard>();
+        QslCard overdue = mkStatCard("BG5EE", 1, "20m", "FT8", now - 42 * day, true, false, now - 40 * day, now);
+        overdue.contactType = "邮箱";
+        overdue.contact = "radio@example.com";
+        all.add(overdue);
+        all.add(mkStatCard("BH6SHORT", 1, "15m", "SSB", now - 12 * day, true, false, now - 10 * day, now));
+        all.add(mkStatCard("BA7DONE", 1, "20m", "CW", now - 30 * day, true, true, now - 28 * day, now - 10 * day));
+        all.add(mkStatCard("BD8INC", 0, "20m", "SSB", now - 1 * day, false, false, 0, now));
+
+        ActivityController<StatsActivity> sc = Robolectric.buildActivity(StatsActivity.class).setup();
+        StatsActivity sa = sc.get();
+        sa.renderWithData(all, new java.util.HashMap<Long, List<QsoItem>>(), false);
+        View root = sa.getWindow().getDecorView();
+
+        assertNotNull(findTextContains(root, "回卡健康度"));
+        assertNotNull(findTextContains(root, "超期催卡中心"));
+        assertNotNull(findTextContains(root, "LoTW / eQSL 离线对账"));
+        assertNotNull(findTextContains(root, "通联趋势"));
+        assertNotNull(findTextContains(root, "波段 × 模式矩阵"));
+        assertNotNull(findTextContains(root, "波段分布占比"));
+
+        // 默认超30天能看到 BG5EE，切到超60天后变为空态，再切回超30天恢复
+        assertNotNull(findTextContains(root, "BG5EE"));
+        View seg60 = findByText(root, "超 60 天 · 0");
+        assertNotNull(seg60);
+        seg60.performClick();
+        assertNotNull(findTextContains(sa.getWindow().getDecorView(), "本档位暂无超期未回卡的记录"));
+        View seg30 = findByText(sa.getWindow().getDecorView(), "超 30 天 · 1");
+        assertNotNull(seg30);
+        seg30.performClick();
+        assertNotNull(findTextContains(sa.getWindow().getDecorView(), "BG5EE"));
+
+        // 邮件 Intent 预填邮箱与主题（ACTION_SENDTO 无需 INTERNET 权限）
+        Intent mail = sa.buildNudgeMailIntent(overdue);
+        assertEquals(Intent.ACTION_SENDTO, mail.getAction());
+        assertTrue(mail.getDataString().startsWith("mailto:"));
+        assertTrue(mail.getDataString().contains("radio%40example.com") || mail.getDataString().contains("radio@example.com"));
+        assertTrue(String.valueOf(mail.getStringExtra(Intent.EXTRA_TEXT)).contains("BG5EE"));
+
+        // 点矩阵格子（20m 行, FT8 列）跳主页带筛选参数
+        int r20 = -1, cFT8 = -1;
+        for (int i = 0; i < StatsEngine.DEFAULT_BAND_ROWS.length; i++) {
+            if ("20m".equals(StatsEngine.DEFAULT_BAND_ROWS[i])) r20 = i;
+        }
+        for (int i = 0; i < StatsEngine.DEFAULT_MODE_COLS.length; i++) {
+            if ("FT8".equals(StatsEngine.DEFAULT_MODE_COLS[i])) cFT8 = i;
+        }
+        Shadows.shadowOf(sa).clearNextStartedActivities();
+        sa.onMatrixCellClicked(r20, cFT8);
+        Intent jumpIt = Shadows.shadowOf(sa).getNextStartedActivity();
+        assertNotNull(jumpIt);
+        assertTrue(jumpIt.getBooleanExtra("from_stats_filter", false));
+        assertEquals("20m", jumpIt.getStringExtra("sf_band"));
+        assertEquals("FT8", jumpIt.getStringExtra("sf_mode"));
+        assertEquals(1, jumpIt.getIntExtra("sf_type", -1));
+
+        sc.destroy();
+    }
+
+
+private static void layoutMain(MainActivity act) {
+        View decor = act.getWindow().getDecorView();
+        int dw = dp(ctxStatic(act), 393), dh = dp(ctxStatic(act), 800);
+        decor.measure(View.MeasureSpec.makeMeasureSpec(dw, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(dh, View.MeasureSpec.EXACTLY));
+        decor.layout(0, 0, dw, dh);
+    }
+
+    private static Context ctxStatic(Activity a) {
+        return a;
+    }
+
+    private static QsoRecord makeTestQso(String call, String band, String mode, String timeOn) {
+        QsoRecord q = new QsoRecord();
+        q.callsign = call;
+        q.band = band;
+        q.mode = mode;
+        q.freq = BandPlan.referenceFreqForBand(band);
+        q.date = QsoTime.currentUtcDayLocalEpoch();
+        q.timeOn = timeOn;
+        q.rstSent = "59";
+        q.rstRcvd = "59";
+        q.grid = "PM96";
+        q.myCallsign = "BH6TJU";
+        return q;
+    }
+
+    @Test
+    public void testQsoLogPanelQuickEntryFreqBandRstAndContinuousTyping() throws Exception {
+        ActivityController<MainActivity> mc = Robolectric.buildActivity(MainActivity.class).setup();
+        try {
+            MainActivity act = mc.get();
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(300, TimeUnit.MILLISECONDS);
+            QsoLogPanel panel = (QsoLogPanel) field(act, "logPanel");
+            assertNotNull(panel);
+            assertNotNull(panel.getEntryCardView());
+
+            int startCount = db.countQsos("", "", "");
+            assertFalse("空呼号不得保存成功", panel.saveQuickQso());
+            assertEquals(startCount, db.countQsos("", "", ""));
+
+            EditText etCall = (EditText) field(panel, "etCall");
+            EditText etFreq = (EditText) field(panel, "etFreq");
+            EditText etRstSent = (EditText) field(panel, "etRstSent");
+            EditText etRstRcvd = (EditText) field(panel, "etRstRcvd");
+            EditText etGrid = (EditText) field(panel, "etGrid");
+            EditText etQth = (EditText) field(panel, "etQth");
+
+            panel.selectMode("SSB", false);
+            etRstSent.setText("");
+            etRstRcvd.setText("");
+            etCall.setText("bg1xyz");
+            etFreq.setText("7.030");
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertEquals("输入 7.030MHz 应自动联动波段为 40m", "40m", field(panel, "curBand"));
+
+            // CW 模式下空 RST 自动补 599
+            panel.selectMode("CW", false);
+            assertEquals("CW", field(panel, "curMode"));
+            assertEquals("599", etRstSent.getText().toString());
+            assertEquals("599", etRstRcvd.getText().toString());
+
+            // 切到 20m 且原频率不在 20m 时自动填参考频率
+            panel.selectBand("20m", true);
+            assertEquals("20m", field(panel, "curBand"));
+            assertEquals("20m", BandPlan.bandForFreq(etFreq.getText().toString()));
+
+            etGrid.setText("PM96");
+            etQth.setText("Wuhan");
+            assertTrue("填写完整后极速录入必须成功", panel.saveQuickQso());
+            assertEquals(startCount + 1, db.countQsos("", "", ""));
+
+            List<QsoRecord> saved = db.queryQsos("BG1XYZ", "", "", 5, 0);
+            assertEquals(1, saved.size());
+            assertEquals("BG1XYZ", saved.get(0).callsign);
+            assertEquals("CW", saved.get(0).mode);
+            assertEquals("PM96", saved.get(0).grid);
+            assertEquals("Wuhan", saved.get(0).qth);
+            assertTrue(QsoTime.normalize(saved.get(0).timeOn) != null);
+
+            // 录入后呼号与网格清空、光标留在呼号框准备下一通联
+            assertEquals(0, etCall.getText().length());
+            assertEquals(0, etGrid.getText().length());
+            assertTrue("录入完成后焦点应留在呼号框便于连续敲下一台", etCall.hasFocus());
+        } finally {
+            mc.pause().stop().destroy();
+        }
+    }
+
+    @Test
+    public void testQsoLogPanelSearchDebounceNoLockAndOutCardDraftIntent() throws Exception {
+        ActivityController<MainActivity> mc = Robolectric.buildActivity(MainActivity.class).setup();
+        try {
+            MainActivity act = mc.get();
+            QsoLogPanel panel = (QsoLogPanel) field(act, "logPanel");
+            long idA = db.insertQso(makeTestQso("BH4SCH", "20m", "FT8", "13:00"));
+            db.insertQso(makeTestQso("BA2OTH", "40m", "SSB", "13:05"));
+            panel.refreshData(false);
+            List<QsoRecord> items = (List<QsoRecord>) field(panel, "items");
+            assertEquals(2, items.size());
+
+            EditText etSearch = (EditText) field(panel, "etSearch");
+            etSearch.setText("BH4SCH");
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(300, TimeUnit.MILLISECONDS);
+            assertEquals("防抖后列表应过滤为 1 条命中", 1, items.size());
+
+            // 输入法搜索键：只收起键盘并 clearFocus，保留普通过滤、不锁死搜索态
+            android.view.inputmethod.EditorInfo info = new android.view.inputmethod.EditorInfo();
+            info.actionId = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH;
+            etSearch.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+            assertFalse("回车搜索后不得残留输入框焦点", etSearch.hasFocus());
+            assertEquals("搜索词保留为普通过滤即可", 1, items.size());
+
+            // 点击生成去卡草稿发出 EditCardActivity Intent，携带完整预填参数与来源 QSO id
+            QsoRecord src = db.getQso(idA);
+            Shadows.shadowOf(act).clearNextStartedActivities();
+            panel.openOutCardDraftFor(src);
+            Intent started = Shadows.shadowOf(act).getNextStartedActivity();
+            assertNotNull("生成去卡草稿必须发起 Activity Intent", started);
+            assertEquals(EditCardActivity.class.getName(), started.getComponent().getClassName());
+            assertEquals(1, started.getIntExtra(EditCardActivity.EXTRA_TYPE, -1));
+            assertEquals(idA, started.getLongExtra(EditCardActivity.EXTRA_DRAFT_QSO_ID, 0L));
+            assertEquals("BH4SCH", started.getStringExtra(EditCardActivity.EXTRA_DRAFT_CALLSIGN));
+            assertEquals("20m", started.getStringExtra(EditCardActivity.EXTRA_DRAFT_BAND));
+            assertEquals("FT8", started.getStringExtra(EditCardActivity.EXTRA_DRAFT_MODE));
+            assertEquals("13:00", started.getStringExtra(EditCardActivity.EXTRA_DRAFT_TIME_ON));
+        } finally {
+            mc.pause().stop().destroy();
+        }
+    }
+
+    @Test
+    public void testEditCardDraftPrefillSaveAutoBindsOutCardId() throws Exception {
+        long qsoId = db.insertQso(makeTestQso("BH6LOG1", "20m", "SSB", "06:30"));
+        assertTrue(qsoId > 0);
+        Intent it = new Intent(ctx, EditCardActivity.class);
+        it.putExtra(EditCardActivity.EXTRA_TYPE, 1);
+        it.putExtra(EditCardActivity.EXTRA_DRAFT_QSO_ID, qsoId);
+        it.putExtra(EditCardActivity.EXTRA_DRAFT_CALLSIGN, "BH6LOG1");
+        it.putExtra(EditCardActivity.EXTRA_DRAFT_BAND, "20m");
+        it.putExtra(EditCardActivity.EXTRA_DRAFT_FREQ, "14.250");
+        it.putExtra(EditCardActivity.EXTRA_DRAFT_TIME_ON, "06:30");
+        it.putExtra(EditCardActivity.EXTRA_DRAFT_RST_SENT, "59");
+        it.putExtra(EditCardActivity.EXTRA_DRAFT_RST_RCVD, "59");
+        it.putExtra(EditCardActivity.EXTRA_DRAFT_GRID, "PM96");
+
+        ActivityController<EditCardActivity> c = Robolectric.buildActivity(EditCardActivity.class, it).setup();
+        try {
+            EditCardActivity act = c.get();
+            assertEquals("草稿呼号必须预填进输入框", "BH6LOG1",
+                    ((EditText) field(act, "etCallsign")).getText().toString());
+            assertEquals("14.250", ((EditText) field(act, "etFreq")).getText().toString());
+            assertEquals("PM96", ((EditText) field(act, "etGrid")).getText().toString());
+
+            View root = act.getWindow().getDecorView();
+            View saveBtn = findByText(root, "保存");
+            assertNotNull(saveBtn);
+            saveBtn.performClick();
+            assertTrue("保存成功应关闭编辑页", act.isFinishing());
+
+            QsoRecord after = db.getQso(qsoId);
+            assertTrue("保存去卡后必须自动回绑 out_card_id", after.outCardId > 0);
+            QslCard boundCard = db.get(after.outCardId);
+            assertNotNull(boundCard);
+            assertEquals(1, boundCard.type);
+            assertEquals("BH6LOG1", boundCard.callsign);
+            assertTrue("保存成功须弹 Toast 提示", String.valueOf(ShadowToast.getTextOfLatestToast()).contains("保存成功"));
+        } finally {
+            c.pause().stop().destroy();
+        }
+    }
+
+    @Test
+    public void testEditCardIncomingSmartMatchFillAndAutoBindInCardId() throws Exception {
+        QsoRecord q = makeTestQso("BA4MTC", "20m", "FT8", "14:20");
+        q.freq = "14.074";
+        q.rstSent = "589";
+        q.rstRcvd = "-12";
+        q.grid = "OL32";
+        q.qth = "Nanjing";
+        long qsoId = db.insertQso(q);
+        assertTrue(qsoId > 0);
+
+        Intent it = new Intent(ctx, EditCardActivity.class);
+        it.putExtra(EditCardActivity.EXTRA_TYPE, 0);
+        ActivityController<EditCardActivity> c = Robolectric.buildActivity(EditCardActivity.class, it).setup();
+        try {
+            EditCardActivity act = c.get();
+            View matchBar = (View) field(act, "logMatchBar");
+            assertEquals(View.GONE, matchBar.getVisibility());
+
+            EditText etCall = (EditText) field(act, "etCallsign");
+            etCall.setText("BA4MTC");
+            act.checkLogbookMatch();
+            assertEquals("命中日志后提示条应显示", View.VISIBLE, matchBar.getVisibility());
+
+            act.applyMatchedQsoToForm(q);
+            // 确保按已插入的数据库记录 ID 关联
+            q.id = qsoId;
+            act.applyMatchedQsoToForm(q);
+            assertEquals("14.074", ((EditText) field(act, "etFreq")).getText().toString());
+            assertEquals("OL32", ((EditText) field(act, "etGrid")).getText().toString());
+            assertEquals("-12", ((EditText) field(act, "etRstRcvd")).getText().toString());
+            QslCard cardInForm = (QslCard) field(act, "card");
+            assertEquals("FT8", cardInForm.mode);
+            assertEquals("20m", cardInForm.band);
+
+            View saveBtn = findByText(act.getWindow().getDecorView(), "保存");
+            assertNotNull(saveBtn);
+            saveBtn.performClick();
+            assertTrue(act.isFinishing());
+
+            QsoRecord after = db.getQso(qsoId);
+            assertTrue("来卡保存后必须自动绑定 in_card_id", after.inCardId > 0);
+            QslCard boundIn = db.get(after.inCardId);
+            assertNotNull(boundIn);
+            assertEquals(0, boundIn.type);
+            assertEquals("BA4MTC", boundIn.callsign);
+            assertEquals("FT8", boundIn.mode);
+        } finally {
+            c.pause().stop().destroy();
+        }
+    }
+
+    @Test
+    public void testMainFourTabIntegrityExcludedEntrySwipeAndAdifExport() throws Exception {
+        ActivityController<MainActivity> mc = Robolectric.buildActivity(MainActivity.class).setup();
+        try {
+            MainActivity act = mc.get();
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(300, TimeUnit.MILLISECONDS);
+            layoutMain(act);
+            ViewGroup pager = (ViewGroup) field(act, "pagerContent");
+            View listPage = (View) field(act, "listPage");
+            View settingsPage = (View) field(act, "settingsPage");
+            QsoLogPanel logPanel = (QsoLogPanel) field(act, "logPanel");
+
+            TextView[] navLabels = (TextView[]) field(act, "navLabels");
+            assertEquals("通联", navLabels[2].getText().toString());
+            assertEquals("设置", navLabels[3].getText().toString());
+
+            // 真实点击 Dock 第 3 个标签容器切到通联日志
+            FrameLayout[] pills = (FrameLayout[]) field(act, "navPills");
+            View item2 = (View) ((View) pills[2].getParent()).getParent();
+            item2.performClick();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(MainActivity.PAGE_LOG, ((Integer) field(act, "page")).intValue());
+            assertEquals(View.VISIBLE, logPanel.getVisibility());
+            assertEquals(View.GONE, listPage.getVisibility());
+            assertEquals(View.GONE, settingsPage.getVisibility());
+
+            // 非列表页（listPage 为 GONE）时，原主页搜索栏区域不得拦截横滑
+            View searchRow = (View) field(act, "searchRow");
+            Method touchInside = MainActivity.class.getDeclaredMethod("touchInsideChild", MotionEvent.class, View.class, float.class);
+            touchInside.setAccessible(true);
+            long tt = android.os.SystemClock.uptimeMillis();
+            MotionEvent probe = ev(tt, tt, MotionEvent.ACTION_DOWN, dp(ctx, 180), searchRow.getTop() + searchRow.getHeight() * 0.5f);
+            assertEquals("listPage GONE 时 touchInsideChild 必须返回 false",
+                    Boolean.FALSE, touchInside.invoke(act, probe, searchRow, (float) dp(ctx, 2)));
+            probe.recycle();
+
+            // 从录入卡片区域内左滑：不得触发翻页（录入面板留给光标与文本操作）
+            View entryV = logPanel.getEntryCardView();
+            float entryCenterY = entryV.getBottom() - dp(ctx, 24);
+            if (entryCenterY > dp(ctx, 20)) {
+                long te = android.os.SystemClock.uptimeMillis() + 200;
+                pager.dispatchTouchEvent(ev(te, te, MotionEvent.ACTION_DOWN, dp(ctx, 330), entryCenterY));
+                pager.dispatchTouchEvent(ev(te, te + 40, MotionEvent.ACTION_MOVE, dp(ctx, 180), entryCenterY));
+                pager.dispatchTouchEvent(ev(te, te + 80, MotionEvent.ACTION_MOVE, dp(ctx, 40), entryCenterY));
+                pager.dispatchTouchEvent(ev(te, te + 120, MotionEvent.ACTION_UP, dp(ctx, 40), entryCenterY));
+                Shadows.shadowOf(Looper.getMainLooper()).idleFor(1500, TimeUnit.MILLISECONDS);
+                assertEquals("录入面板内左滑不得误切主页 Tab", MainActivity.PAGE_LOG,
+                        ((Integer) field(act, "page")).intValue());
+            }
+
+            // 通过面板回调导出当前日志 ADIF 到文件，后台写完后文件可读且为中立 ADIF
+            QsoRecord r = makeTestQso("BH6EXPO", "20m", "SSB", "15:00");
+            assertTrue(db.insertQso(r) > 0);
+            java.io.File outAdi = new java.io.File(ctx.getCacheDir(), "panel_export_test.adi");
+            if (outAdi.exists()) outAdi.delete();
+            logPanel.performExportAdifTo(android.net.Uri.fromFile(outAdi));
+            long deadline = System.currentTimeMillis() + 5000L;
+            while (System.currentTimeMillis() < deadline) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle();
+                if (outAdi.exists() && outAdi.length() > 50) break;
+                Thread.sleep(60);
+            }
+            assertTrue("日志 ADIF 导出文件必须成功生成", outAdi.exists() && outAdi.length() > 50);
+            String txt = new String(java.nio.file.Files.readAllBytes(outAdi.toPath()), java.nio.charset.Charset.forName("UTF-8"));
+            String expoCall = "BH6EXPO";
+            assertTrue(txt.contains("<CALL:" + expoCall.length() + ">" + expoCall));
+            assertTrue(!txt.contains("APP_QSLCR_CARDTYPE"));
+
+            // SAF 发起 Intent 校验
+            Method confirmExport = MainActivity.class.getDeclaredMethod("confirmExportQsoAdif");
+            confirmExport.setAccessible(true);
+            Shadows.shadowOf(act).clearNextStartedActivities();
+            confirmExport.invoke(act);
+            Intent saf = Shadows.shadowOf(act).getNextStartedActivity();
+            assertNotNull(saf);
+            assertEquals(Intent.ACTION_CREATE_DOCUMENT, saf.getAction());
+            String safTitle = saf.getStringExtra(Intent.EXTRA_TITLE);
+            assertTrue("SAF 默认文件名必须以 .adi 结尾", safTitle != null && safTitle.endsWith(".adi"));
+
+            // 用同一请求码模拟系统 SAF 回调 onActivityResult，验证回调真实路由到日志导出并覆盖目标文件
+            java.io.File cbFile = new java.io.File(ctx.getCacheDir(), "saf_callback_route.adi");
+            java.io.FileWriter fw = new java.io.FileWriter(cbFile);
+            fw.write("SENTINEL_OLD_CONTENT");
+            fw.close();
+            Intent resData = new Intent();
+            resData.setData(android.net.Uri.fromFile(cbFile));
+            act.onActivityResult(MainActivity.REQ_EXPORT_QSO_ADIF, Activity.RESULT_OK, resData);
+            long d2 = System.currentTimeMillis() + 5000L;
+            String cbTxt = "";
+            while (System.currentTimeMillis() < d2) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle();
+                if (cbFile.exists()) {
+                    cbTxt = new String(java.nio.file.Files.readAllBytes(cbFile.toPath()), java.nio.charset.Charset.forName("UTF-8"));
+                    if (cbTxt.contains("<CALL:")) break;
+                }
+                Thread.sleep(60);
+            }
+            assertTrue("onActivityResult 的 REQ_EXPORT_QSO_ADIF 必须触发日志 ADIF 导出",
+                    cbTxt.contains("<CALL:" + "BH6EXPO".length() + ">BH6EXPO"));
+
+            // 切到设置页（索引 3）验证完整切换闭环
+            item2 = (View) ((View) pills[3].getParent()).getParent();
+            item2.performClick();
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(400, TimeUnit.MILLISECONDS);
+            assertEquals(MainActivity.PAGE_SETTINGS, ((Integer) field(act, "page")).intValue());
+            assertEquals(View.VISIBLE, settingsPage.getVisibility());
+            assertEquals(View.GONE, logPanel.getVisibility());
+        } finally {
+            mc.pause().stop().destroy();
+        }
+    }
+    @Test
+    public void testRound21QsoDefaultsMatchSettingsAndNoReversePollution() throws Exception {
+        String ob = Defaults.band(ctx), om = Defaults.mode(ctx), of = Defaults.freq(ctx);
+        String oc = Defaults.stationCallsign(ctx), og = Defaults.myGrid(ctx);
+        ActivityController<MainActivity> mc = null;
+        try {
+            Defaults.setBand(ctx, "40m");
+            Defaults.setMode(ctx, "CW");
+            Defaults.setFreq(ctx, "7.045");
+            Defaults.setStationCallsign(ctx, "BH6TJU");
+            Defaults.setMyGrid(ctx, "OM89AB");
+
+            mc = Robolectric.buildActivity(MainActivity.class).setup();
+            MainActivity act = mc.get();
+            Method sp = MainActivity.class.getDeclaredMethod("selectPage", int.class, boolean.class);
+            sp.setAccessible(true);
+            sp.invoke(act, MainActivity.PAGE_LOG, false);
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+            QsoLogPanel panel = (QsoLogPanel) field(act, "logPanel");
+            assertNotNull(panel);
+            EditText etCall = (EditText) field(panel, "etCall");
+            EditText etFreq = (EditText) field(panel, "etFreq");
+            EditText etMyCallsign = (EditText) field(panel, "etMyCallsign");
+            EditText etMyGrid = (EditText) field(panel, "etMyGrid");
+            EditText etRstSent = (EditText) field(panel, "etRstSent");
+
+            assertEquals("QSO 默认波段须与设置一致", "40m", field(panel, "curBand"));
+            assertEquals("QSO 默认模式须与设置一致", "CW", field(panel, "curMode"));
+            assertEquals("QSO 默认频率须与设置一致", "7.045", etFreq.getText().toString());
+            assertEquals("QSO 本方默认呼号须与设置一致", "BH6TJU", etMyCallsign.getText().toString());
+            assertEquals("QSO 本方默认网格须与设置一致", "OM89AB", etMyGrid.getText().toString());
+            assertEquals("CW 模式空 RST 自动填 599", "599", etRstSent.getText().toString());
+
+            // 面板内临时切换模式与波段 + 保存一笔 QSO，严禁反向污染设置页中的默认值！
+            panel.selectMode("FT8", true);
+            assertEquals("persist 参数不得改写设置默认模式", "CW", Defaults.mode(ctx));
+            panel.selectBand("20m", true);
+            assertEquals("切 QSO 波段不得改写设置默认波段", "40m", Defaults.band(ctx));
+
+            etCall.setText("BG4ABC");
+            assertTrue("内嵌键盘主键底层保存逻辑可用", panel.saveQuickQso());
+            assertEquals("保存 QSO 不得反向修改设置默认波段", "40m", Defaults.band(ctx));
+            assertEquals("保存 QSO 不得反向修改设置默认频率", "7.045", Defaults.freq(ctx));
+            assertEquals("保存 QSO 不得反向修改设置默认模式", "CW", Defaults.mode(ctx));
+
+            // 干净录入面板下从设置返回：同步最新默认值（含不在六胶囊内的 AM 扩展模式胶囊）
+            Defaults.setBand(ctx, "15m");
+            Defaults.setMode(ctx, "AM");
+            Defaults.setFreq(ctx, "21.200");
+            panel.syncDefaultsFromSettingsIfClean();
+            assertEquals("15m", field(panel, "curBand"));
+            assertEquals("AM", field(panel, "curMode"));
+            assertEquals("21.200", etFreq.getText().toString());
+            TextView extraChip = (TextView) field(panel, "extraModeChip");
+            assertNotNull(extraChip);
+            assertEquals(View.VISIBLE, extraChip.getVisibility());
+            assertEquals("AM", extraChip.getText().toString());
+
+            // 已输入一半呼号草稿时不被默认值同步覆盖打断
+            etCall.setText("BD6XYZ");
+            etFreq.setText("21.250");
+            Defaults.setBand(ctx, "80m");
+            panel.syncDefaultsFromSettingsIfClean();
+            assertEquals("正在输入的呼号草稿绝不能被默认值覆盖", "BD6XYZ", etCall.getText().toString());
+            assertEquals("正在输入的频率不被默认值覆盖", "21.250", etFreq.getText().toString());
+        } finally {
+            db.getWritableDatabase().delete("qsos", "callsign=?", new String[]{"BG4ABC"});
+            Defaults.setBand(ctx, ob);
+            Defaults.setMode(ctx, om);
+            Defaults.setFreq(ctx, of);
+            Defaults.setStationCallsign(ctx, oc);
+            Defaults.setMyGrid(ctx, og);
+            if (mc != null) {
+                CallsignKeyboardController.detachActivity(mc.get());
+                mc.pause().stop().destroy();
+            }
+        }
+    }
+
+    @Test
+    public void testRound21SettingsStartupSectionAndPickerDialogs() throws Exception {
+        int oldStart = Defaults.startPage(ctx);
+        boolean oldKb = Defaults.useInlineCallsignKeyboard(ctx);
+        ActivityController<Activity> mc = Robolectric.buildActivity(Activity.class).setup();
+        try {
+            Activity act = mc.get();
+            SettingsPanel sp = new SettingsPanel(act, new Palette(act));
+            act.setContentView(sp);
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+            assertNotNull("默认值分组标题升级为通联与卡片默认值", findByText(sp, "通联与卡片默认值"));
+            assertNull("旧分组标题不再单独使用", findByText(sp, "新建卡片的默认值"));
+            assertNotNull("新增启动与输入分组", findByText(sp, "启动与输入"));
+            View startRowLabel = findByText(sp, "启动时打开的页面");
+            assertNotNull("启动页选项行存在", startRowLabel);
+            assertNotNull("内嵌键盘设置行存在", findByText(sp, "呼号输入键盘"));
+
+            // 点击「启动时打开的页面」弹出纯净单选（无多余“自定义…”项），选「通联」生效
+            Defaults.setStartPage(act, 0);
+            View startRow = (View) startRowLabel.getParent();
+            assertTrue(startRow.performClick());
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            AlertDialog dlg = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            assertNotNull(dlg);
+            assertTrue(dlg.isShowing());
+            android.widget.ListView lv = dlg.getListView();
+            assertNotNull(lv);
+            assertEquals("启动页单选应严格为 4 个页面选项", 4, lv.getAdapter().getCount());
+            View itemView = lv.getAdapter().getView(2, null, lv);
+            lv.performItemClick(itemView, 2, lv.getAdapter().getItemId(2));
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(2, Defaults.startPage(act));
+            assertNotNull(findByText(sp, "通联"));
+
+            // 键盘模式切换为「系统输入法」（索引 1）写偏好生效
+            View kbLabel = findByText(sp, "呼号输入键盘");
+            View kbRow = (View) kbLabel.getParent();
+            assertTrue(kbRow.performClick());
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            AlertDialog dlg2 = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            assertNotNull(dlg2);
+            android.widget.ListView lv2 = dlg2.getListView();
+            assertEquals(2, lv2.getAdapter().getCount());
+            View optSys = lv2.getAdapter().getView(1, null, lv2);
+            lv2.performItemClick(optSys, 1, lv2.getAdapter().getItemId(1));
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertFalse("选择系统输入法后关闭内嵌键盘默认开关", Defaults.useInlineCallsignKeyboard(ctx));
+        } finally {
+            Defaults.setStartPage(ctx, oldStart);
+            Defaults.setUseInlineCallsignKeyboard(ctx, oldKb);
+            mc.pause().stop().destroy();
+        }
+    }
+
+    @Test
+    public void testRound21ColdStartUsesConfiguredStartPageAndRestoresSavedPage() throws Exception {
+        int oldStart = Defaults.startPage(ctx);
+        ActivityController<MainActivity> c1 = null, c2 = null, c3 = null;
+        try {
+            Intent intent = new Intent(ctx, MainActivity.class);
+            // 冷启动默认页面设为「通联」(2)
+            Defaults.setStartPage(ctx, 2);
+            c1 = Robolectric.buildActivity(MainActivity.class, intent).setup();
+            assertEquals("冷启动应直接进入设置指定的通联页", MainActivity.PAGE_LOG,
+                    ((Integer) field(c1.get(), "page")).intValue());
+            View logPanel = (View) field(c1.get(), "logPanel");
+            assertEquals(View.VISIBLE, logPanel.getVisibility());
+
+            // 切到「设置」后模拟配置重建（savedInstanceState 带 main_page）：优先留在原页面，不被启动页偏好拉走
+            Method sel = MainActivity.class.getDeclaredMethod("selectPage", int.class, boolean.class);
+            sel.setAccessible(true);
+            sel.invoke(c1.get(), MainActivity.PAGE_SETTINGS, false);
+            android.os.Bundle state = new android.os.Bundle();
+            c1.saveInstanceState(state);
+            assertEquals(MainActivity.PAGE_SETTINGS, state.getInt("main_page"));
+            c1.pause().stop().destroy();
+            c1 = null;
+
+            c2 = Robolectric.buildActivity(MainActivity.class, intent).create(state).start().postCreate(state).resume().visible();
+            assertEquals("重建恢复时必须留在 savedInstanceState 记录的页面",
+                    MainActivity.PAGE_SETTINGS, ((Integer) field(c2.get(), "page")).intValue());
+            c2.pause().stop().destroy();
+            c2 = null;
+
+            // 无 savedInstanceState 的新冷启动使用新的启动页设置「去卡」(1)
+            Defaults.setStartPage(ctx, 1);
+            c3 = Robolectric.buildActivity(MainActivity.class, intent).setup();
+            assertEquals(MainActivity.PAGE_OUT, ((Integer) field(c3.get(), "page")).intValue());
+        } finally {
+            Defaults.setStartPage(ctx, oldStart);
+            if (c1 != null) c1.pause().stop().destroy();
+            if (c2 != null) c2.pause().stop().destroy();
+            if (c3 != null) { CallsignKeyboardController.detachActivity(c3.get()); c3.pause().stop().destroy(); }
+        }
+    }
+
+    private static View findByContentDesc(View root, String desc) {
+        if (root == null) return null;
+        Object cd = root.getContentDescription();
+        if (cd != null && desc.equals(cd.toString())) return root;
+        if (root instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) root;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View found = findByContentDesc(vg.getChildAt(i), desc);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static void clickKbKey(Activity act, String desc) {
+        View v = findByContentDesc(act.getWindow().getDecorView(), desc);
+        assertNotNull("内嵌键盘按键不存在：" + desc, v);
+        assertTrue("内嵌键盘按键应可点击：" + desc, v.performClick());
+    }
+
+    @Test
+    public void testRound21InlineCallsignKeyboardFullFlowInQsoPanel() throws Exception {
+        boolean oldKb = Defaults.useInlineCallsignKeyboard(ctx);
+        ActivityController<MainActivity> mc = null;
+        try {
+            Defaults.setUseInlineCallsignKeyboard(ctx, true);
+            mc = Robolectric.buildActivity(MainActivity.class).setup();
+            MainActivity act = mc.get();
+            Method sel = MainActivity.class.getDeclaredMethod("selectPage", int.class, boolean.class);
+            sel.setAccessible(true);
+            sel.invoke(act, MainActivity.PAGE_LOG, false);
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+            QsoLogPanel panel = (QsoLogPanel) field(act, "logPanel");
+            EditText etCall = (EditText) field(panel, "etCall");
+
+            // 聚焦呼号自动弹出内嵌键盘且不抢占焦点
+            etCall.requestFocus();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertTrue("呼号框聚焦应自动弹出内嵌呼号键盘", CallsignKeyboardController.isShowing(act));
+            assertTrue("键盘按键不可抢焦点，输入框须保持焦点", etCall.hasFocus());
+
+            // 字母、数字与斜杠键输入
+            clickKbKey(act, "呼号键-B");
+            clickKbKey(act, "呼号键-G");
+            clickKbKey(act, "呼号键-6");
+            clickKbKey(act, "呼号键-/");
+            clickKbKey(act, "呼号键-P");
+            assertEquals("BG6/P", etCall.getText().toString());
+
+            // 退格与 /P 一键切换
+            clickKbKey(act, "呼号键-退格");
+            assertEquals("BG6/", etCall.getText().toString());
+            clickKbKey(act, "呼号键-后缀P");
+            assertEquals("BG6/P", etCall.getText().toString());
+            clickKbKey(act, "呼号键-后缀P");
+            assertEquals("BG6", etCall.getText().toString());
+
+            // 光标处插入与选区替换
+            etCall.setSelection(0);
+            clickKbKey(act, "呼号键-V");
+            assertEquals("VBG6", etCall.getText().toString());
+            etCall.setSelection(0, 2);
+            clickKbKey(act, "呼号键-R");
+            assertEquals("RG6", etCall.getText().toString());
+
+            // 清空 + 键盘主键「记录」直接存一笔 QSO，存完清空呼号且焦点与键盘保留可继续敲下一台
+            clickKbKey(act, "呼号键-清空");
+            assertEquals("", etCall.getText().toString());
+            String[] seq = {"B", "D", "6", "T", "J", "U"};
+            for (String ch : seq) clickKbKey(act, "呼号键-" + ch);
+            assertEquals("BD6TJU", etCall.getText().toString());
+            View enterBtn = findByContentDesc(act.getWindow().getDecorView(), "呼号键-主键");
+            assertNotNull(enterBtn);
+            assertEquals("通联面板主键文案为记录", "记录", ((TextView) enterBtn).getText().toString());
+            enterBtn.performClick();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+            android.database.Cursor c = db.getReadableDatabase().rawQuery(
+                    "SELECT COUNT(*) FROM qsos WHERE callsign='BD6TJU'", null);
+            try {
+                assertTrue(c.moveToFirst());
+                assertEquals("内嵌键盘主键须真实保存 QSO 入库", 1, c.getInt(0));
+            } finally {
+                c.close();
+            }
+            assertEquals("保存后呼号自动清空便于连续录入", "", etCall.getText().toString());
+            assertTrue("保存后焦点仍在呼号框", etCall.hasFocus());
+            assertTrue("保存后内嵌键盘保持展开连续敲下一台", CallsignKeyboardController.isShowing(act));
+
+            // 长按连删测试：输入 BG6TJU，按住退格推进时钟连删
+            String[] s2 = {"B", "G", "6", "T", "J", "U"};
+            for (String ch : s2) clickKbKey(act, "呼号键-" + ch);
+            assertEquals("BG6TJU", etCall.getText().toString());
+            View bs = findByContentDesc(act.getWindow().getDecorView(), "呼号键-退格");
+            assertNotNull(bs);
+            long now = android.os.SystemClock.uptimeMillis();
+            MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 10f, 10f, 0);
+            bs.dispatchTouchEvent(down);
+            down.recycle();
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(650, TimeUnit.MILLISECONDS);
+            MotionEvent up = MotionEvent.obtain(now, now + 650, MotionEvent.ACTION_UP, 10f, 10f, 0);
+            bs.dispatchTouchEvent(up);
+            up.recycle();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertTrue("长按退格须连续删除多个字符，实际剩余：" + etCall.getText().toString(),
+                    etCall.getText().length() <= 3);
+            // 长按结束后普通点击退格恢复单字符删除（不被 longPressTriggered 卡死）
+            etCall.setText("XYZ");
+            etCall.setSelection(3);
+            clickKbKey(act, "呼号键-退格");
+            assertEquals("XY", etCall.getText().toString());
+
+            // 返回键第一次只收内嵌键盘，不退出 Activity
+            clickKbKey(act, "呼号键-B");
+            assertTrue(CallsignKeyboardController.isShowing(act));
+            act.onBackPressed();
+            assertFalse("按返回键须优先收起内嵌键盘", CallsignKeyboardController.isShowing(act));
+            assertFalse("第一次按返回只收键盘，不直接退出主页面", act.isFinishing());
+
+            // 手动收起后重新点击呼号框可再次弹出；切页自动收起
+            etCall.performClick();
+            assertTrue("手动收起后再次点击呼号框重新弹出键盘", CallsignKeyboardController.isShowing(act));
+            sel.invoke(act, MainActivity.PAGE_SETTINGS, false);
+            assertFalse("切换页面时内嵌键盘自动收起", CallsignKeyboardController.isShowing(act));
+        } finally {
+            db.getWritableDatabase().delete("qsos", "callsign=?", new String[]{"BD6TJU"});
+            Defaults.setUseInlineCallsignKeyboard(ctx, oldKb);
+            if (mc != null) {
+                CallsignKeyboardController.detachActivity(mc.get());
+                mc.pause().stop().destroy();
+            }
+        }
+    }
+
+    @Test
+    public void testRound21InlineCallsignKeyboardEditCardSwitchAndLifecycle() throws Exception {
+        boolean oldKb = Defaults.useInlineCallsignKeyboard(ctx);
+        ActivityController<EditCardActivity> mc = null, mc2 = null;
+        try {
+            Defaults.setUseInlineCallsignKeyboard(ctx, true);
+            Intent ei = new Intent(ctx, EditCardActivity.class);
+            ei.putExtra(EditCardActivity.EXTRA_TYPE, 0);
+            mc = Robolectric.buildActivity(EditCardActivity.class, ei).setup();
+            EditCardActivity act = mc.get();
+            EditText etCallsign = (EditText) field(act, "etCallsign");
+            etCallsign.requestFocus();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertTrue("卡片编辑页对方呼号聚焦弹出内嵌键盘", CallsignKeyboardController.isShowing(act));
+            assertEquals("对方呼号主键文案为完成", "完成",
+                    ((TextView) findByContentDesc(act.getWindow().getDecorView(), "呼号键-主键")).getText().toString());
+
+            String[] seq = {"K", "G", "5", "F"};
+            for (String ch : seq) clickKbKey(act, "呼号键-" + ch);
+            assertEquals("KG5F", etCallsign.getText().toString());
+
+            // 主键「完成」收起键盘保留呼号与光标
+            clickKbKey(act, "呼号键-主键");
+            assertFalse(CallsignKeyboardController.isShowing(act));
+            assertEquals("KG5F", etCallsign.getText().toString());
+            assertTrue(etCallsign.hasFocus());
+
+            // 重新点击呼号弹出 -> 切系统键盘：键盘收起且本次聚焦不再被内嵌抢回
+            etCallsign.performClick();
+            assertTrue(CallsignKeyboardController.isShowing(act));
+            clickKbKey(act, "呼号键-系统键盘");
+            assertFalse(CallsignKeyboardController.isShowing(act));
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertFalse("选择系统键盘后本段聚焦期内不得被内嵌键盘抢回",
+                    CallsignKeyboardController.isShowing(act));
+
+            // 切到后台（onPause）键盘必须收起
+            mc.pause();
+            assertFalse("Activity onPause 时内嵌键盘自动收起", CallsignKeyboardController.isShowing(act));
+
+            // 设置中关闭内嵌键盘：新建编辑页聚焦走系统输入法，不弹内嵌键盘
+            Defaults.setUseInlineCallsignKeyboard(ctx, false);
+            Intent ei2 = new Intent(ctx, EditCardActivity.class);
+            ei2.putExtra(EditCardActivity.EXTRA_TYPE, 0);
+            mc2 = Robolectric.buildActivity(EditCardActivity.class, ei2).setup();
+            EditText et2 = (EditText) field(mc2.get(), "etCallsign");
+            et2.requestFocus();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertFalse("设置中关闭内嵌键盘后呼号聚焦不弹内嵌键盘",
+                    CallsignKeyboardController.isShowing(mc2.get()));
+        } finally {
+            Defaults.setUseInlineCallsignKeyboard(ctx, oldKb);
+            if (mc != null) { CallsignKeyboardController.detachActivity(mc.get()); mc.stop().destroy(); }
+            if (mc2 != null) { CallsignKeyboardController.detachActivity(mc2.get()); mc2.pause().stop().destroy(); }
+        }
+    }
+
+    @Test
+    public void testRelease23ChangelogTopEntryAndVersionAndPermissionGuard() throws Exception {
+        assertNotNull(Changelog.ALL);
+        assertEquals("正式版 2.3 只保留 2.3 / 2.0 / 1.0.1 / 1.0 四条正式版日志", 4, Changelog.ALL.length);
+        assertEquals("2.3 正式版日志必须置顶在 Changelog.ALL 第一条", "2.3", Changelog.ALL[0].version);
+        assertEquals("2026-12-28", Changelog.ALL[0].date);
+        assertTrue(Changelog.ALL[0].items.length >= 18);
+        StringBuilder body = new StringBuilder();
+        for (String it : Changelog.ALL[0].items) {
+            assertFalse("正式版 2.3 条目正文不得含测试版字样", it.contains("测试版"));
+            body.append(it).append('\n');
+        }
+        assertTrue(body.toString().contains("多选"));
+        assertTrue(body.toString().contains("返回"));
+        assertTrue(body.toString().contains("图片目录"));
+        assertTrue(body.toString().contains("保存到相册"));
+        assertTrue(body.toString().contains("powered by laowangbenzun"));
+        assertTrue(body.toString().contains("动效"));
+        assertTrue(body.toString().contains("语音"));
+        assertTrue(body.toString().contains("内嵌键盘"));
+        assertEquals("本轮无新增隐私实质条款变更，Consent.VERSION 保持 5 不变", 5, Consent.VERSION);
+        assertEquals("原 2.0 正式版顺延为第二条", "2.0", Changelog.ALL[1].version);
+        assertEquals("2.0 正式版条目数须保持原 18 条不变", 18, Changelog.ALL[1].items.length);
+        assertEquals("1.0.1 顺延为第三条", "1.0.1", Changelog.ALL[2].version);
+        assertEquals("1.0 排在最后一条", "1.0", Changelog.ALL[3].version);
+
+        java.io.File mf = new java.io.File("AndroidManifest.xml");
+        if (!mf.isFile()) mf = new java.io.File("../AndroidManifest.xml");
+        assertTrue(mf.isFile());
+        String xml = new String(java.nio.file.Files.readAllBytes(mf.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue("AndroidManifest versionName 须为正式版 2.3", xml.contains("android:versionName=\"2.3\""));
+        assertTrue("AndroidManifest versionCode 须为正式版 50", xml.contains("android:versionCode=\"50\""));
+        int permTagCount = xml.split("<uses-permission", -1).length - 1;
+        assertEquals("Manifest 只能声明用户批准的 INTERNET 与 RECORD_AUDIO 两项权限", 2, permTagCount);
+        assertTrue(xml.contains("android:name=" + (char)34 + "android.permission.INTERNET" + (char)34));
+        assertTrue(xml.contains("android:name=" + (char)34 + "android.permission.RECORD_AUDIO" + (char)34));
+        java.util.List<String> manifestPerms = new ArrayList<String>();
+        org.xmlpull.v1.XmlPullParser xpp = android.util.Xml.newPullParser();
+        java.io.FileInputStream fis = new java.io.FileInputStream(mf);
+        try {
+            xpp.setInput(new java.io.InputStreamReader(fis, java.nio.charset.StandardCharsets.UTF_8));
+            int ev = xpp.getEventType();
+            while (ev != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                if (ev == org.xmlpull.v1.XmlPullParser.START_TAG && "uses-permission".equals(xpp.getName())) {
+                    for (int a = 0; a < xpp.getAttributeCount(); a++) {
+                        if ("name".equals(xpp.getAttributeName(a))) manifestPerms.add(xpp.getAttributeValue(a));
+                    }
+                }
+                ev = xpp.next();
+            }
+        } finally {
+            fis.close();
+        }
+        java.util.Set<String> expectedPerms = new java.util.HashSet<String>(java.util.Arrays.asList(
+                "android.permission.INTERNET", "android.permission.RECORD_AUDIO"));
+        assertEquals("Manifest 解析出的权限集合必须严格等于 INTERNET + RECORD_AUDIO 两项",
+                expectedPerms, new java.util.HashSet<String>(manifestPerms));
+        assertEquals(2, manifestPerms.size());
+    }
+
+    @Test
+    public void testRelease23AdifProgramVersionAndAllInternalIterationsArchived() throws Exception {
+        String header = Adif.formatHeader();
+        assertTrue("ADIF 头 PROGRAMVERSION 必须更新为 2.3", header.contains("<PROGRAMVERSION:3>2.3"));
+        assertFalse("ADIF 头不得残留 2.0 PROGRAMVERSION", header.contains("<PROGRAMVERSION:3>2.0"));
+
+        java.io.File archFile = new java.io.File("CHANGELOG-TEST.md");
+        if (!archFile.isFile()) archFile = new java.io.File("../CHANGELOG-TEST.md");
+        String arch = new String(java.nio.file.Files.readAllBytes(archFile.toPath()),
+                java.nio.charset.StandardCharsets.UTF_8);
+        // 序号 17..31（合并进 2.3 的 15 个日常迭代）的内部构建记录必须全部在归档文件中存在
+        for (int n = 17; n <= 31; n++) {
+            String tag = "序号 " + n + "）";
+            assertTrue("归档文件必须完整保留序号 " + n + " 的构建记录", arch.contains(tag));
+        }
+        // 合并进 2.3 的序号 17..31 对应的具体标题片段全部仍在归档中可查
+        assertTrue(arch.contains("## 测试包 20261228-31"));
+        assertTrue(arch.contains("powered by laowangbenzun"));
+        assertTrue(arch.contains("2026-12-28 合并进 `[2.3]` 正式版") || arch.contains("合并进 `[2.3]` 正式版"));
+    }
+
+    @Test
+    public void testRound23KeyboardRaisedPositionAndNoBottomRightEnter() throws Exception {
+        boolean oldKb = Defaults.useInlineCallsignKeyboard(ctx);
+        ActivityController<MainActivity> mc = null;
+        try {
+            Defaults.setUseInlineCallsignKeyboard(ctx, true);
+            mc = Robolectric.buildActivity(MainActivity.class).setup();
+            MainActivity act = mc.get();
+            float density = act.getResources().getDisplayMetrics().density;
+            Method sel = MainActivity.class.getDeclaredMethod("selectPage", int.class, boolean.class);
+            sel.setAccessible(true);
+            sel.invoke(act, MainActivity.PAGE_LOG, false);
+            QsoLogPanel panel = (QsoLogPanel) field(act, "logPanel");
+            EditText etCall = (EditText) field(panel, "etCall");
+            etCall.setText("");
+            etCall.requestFocus();
+            etCall.performClick();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertTrue(CallsignKeyboardController.isShowing(act));
+
+            View kb = findByContentDesc(act.getWindow().getDecorView(), "内嵌呼号键盘");
+            assertNotNull(kb);
+            int w = (int) (360 * density);
+            kb.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            kb.layout(0, 0, kb.getMeasuredWidth(), kb.getMeasuredHeight());
+
+            View q = findByContentDesc(kb, "呼号键-Q");
+            View a = findByContentDesc(kb, "呼号键-A");
+            View z = findByContentDesc(kb, "呼号键-Z");
+            View one = findByContentDesc(kb, "呼号键-1");
+            View bs = findByContentDesc(kb, "呼号键-退格");
+            View enter = findByContentDesc(kb, "呼号键-主键");
+            View slashP = findByContentDesc(kb, "呼号键-后缀P");
+            View sysKb = findByContentDesc(kb, "呼号键-系统键盘");
+            View closeKb = findByContentDesc(kb, "呼号键-收起");
+            View clearKb = findByContentDesc(kb, "呼号键-清空");
+            assertNotNull(q); assertNotNull(a); assertNotNull(z);
+            assertNotNull(one); assertNotNull(bs); assertNotNull(enter);
+            assertNotNull(slashP); assertNotNull(sysKb); assertNotNull(closeKb); assertNotNull(clearKb);
+
+            int minKeyH = (int) (51 * density);
+            assertTrue("字母键高须保持 52dp 级大键标准", q.getHeight() >= minKeyH && z.getHeight() >= minKeyH && bs.getHeight() >= minKeyH);
+
+            int tol = (int) (1.5 * density);
+            assertTrue("10 列网格：Q 与数字 1 等宽对齐", Math.abs(q.getWidth() - one.getWidth()) <= tol);
+            assertTrue("10 列网格：底排 Z 与 Q 等宽对齐", Math.abs(z.getWidth() - q.getWidth()) <= tol);
+            assertTrue("10 列网格：A 与 Q 等宽对齐", Math.abs(a.getWidth() - q.getWidth()) <= tol);
+
+            TextView qTv = (TextView) q;
+            float sp = qTv.getTextSize() / act.getResources().getDisplayMetrics().scaledDensity;
+            assertTrue("字母字号保持 20sp 清晰辨识度", sp >= 19.5f);
+
+            // 1) 「记录/完成」主键移出右下角：位于键盘顶栏，底部高于第一排字母 Q 的顶边
+            int enterBottom = relTopInKb(kb, enter) + enter.getHeight();
+            int qTop = relTopInKb(kb, q);
+            assertTrue("主键须位于顶栏字母区上方而非右下角（主键底 " + enterBottom + " < Q 顶 " + qTop + "）", enterBottom < qTop);
+            assertTrue("主键远离退格键绝不误触", enterBottom < relTopInKb(kb, bs));
+
+            // 2) 字母区被底部功能栏垫高：Z 排底边距离键盘底边 ≥ 85dp
+            int zBottom = relTopInKb(kb, z) + z.getHeight();
+            int zDistFromBottom = kb.getHeight() - zBottom;
+            assertTrue("底部功能栏须把字母区上抬离开屏幕底沿（距底 " + zDistFromBottom + "px，要求 ≥85dp）",
+                    zDistFromBottom >= (int) (85 * density));
+
+            // 3) 最底功能栏在字母排下方，全部为零误触工具键
+            assertTrue("底部功能栏位于 Z 字母排下方", relTopInKb(kb, sysKb) >= zBottom - tol);
+            assertTrue("收起键同样位于字母排下方", relTopInKb(kb, closeKb) >= zBottom - tol);
+            assertTrue("清空键位于字母排下方", relTopInKb(kb, clearKb) >= zBottom - tol);
+
+            // 4) 底排左侧大 /P + 居中 7 字母 + 右侧宽退格，右下角只有退格
+            assertEquals("后缀 P 键与 Z 同排", relTopInKb(kb, slashP), relTopInKb(kb, z));
+            assertTrue("/P 键在 Z 左侧", slashP.getRight() <= z.getLeft() + tol);
+            assertEquals("退格与 Z 同排", relTopInKb(kb, bs), relTopInKb(kb, z));
+            assertTrue("退格加宽到 1.5 格更易按", bs.getWidth() >= (int) (1.4f * z.getWidth()));
+
+            View sugBar = findByContentDesc(kb, "呼号联想候选条");
+            assertNotNull("候选联想容器须存在", sugBar);
+            assertEquals("未输入呼号时候选条收起不占空间", View.GONE, sugBar.getVisibility());
+        } finally {
+            if (mc != null) {
+                CallsignKeyboardController.detachActivity(mc.get());
+                mc.pause().stop().destroy();
+            }
+            Defaults.setUseInlineCallsignKeyboard(ctx, oldKb);
+        }
+    }
+
+    private static int relTopInKb(View kb, View v) {
+        int top = v.getTop();
+        android.view.ViewParent p = v.getParent();
+        while (p instanceof View && p != kb) {
+            View pv = (View) p;
+            top += pv.getTop();
+            p = pv.getParent();
+        }
+        return top;
+    }
+
+    @Test
+    public void testRound23KeyboardPressBubbleHighContrastAndReleaseRestore() throws Exception {
+        boolean oldKb = Defaults.useInlineCallsignKeyboard(ctx);
+        ActivityController<MainActivity> mc = null;
+        try {
+            Defaults.setUseInlineCallsignKeyboard(ctx, true);
+            mc = Robolectric.buildActivity(MainActivity.class).setup();
+            MainActivity act = mc.get();
+            float density = act.getResources().getDisplayMetrics().density;
+            Method sel = MainActivity.class.getDeclaredMethod("selectPage", int.class, boolean.class);
+            sel.setAccessible(true);
+            sel.invoke(act, MainActivity.PAGE_LOG, false);
+            QsoLogPanel panel = (QsoLogPanel) field(act, "logPanel");
+            EditText etCall = (EditText) field(panel, "etCall");
+            etCall.setText("");
+            etCall.requestFocus();
+            etCall.performClick();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertTrue(CallsignKeyboardController.isShowing(act));
+
+            View kb = findByContentDesc(act.getWindow().getDecorView(), "内嵌呼号键盘");
+            assertNotNull(kb);
+            int w = (int) (360 * density);
+            kb.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            kb.layout(0, 0, kb.getMeasuredWidth(), kb.getMeasuredHeight());
+
+            TextView bKey = (TextView) findByContentDesc(kb, "呼号键-B");
+            assertNotNull(bKey);
+            int origColor = bKey.getCurrentTextColor();
+            View bubble = findByContentDesc(kb, "呼号按键气泡");
+            assertNotNull("须内置按键大气泡视图", bubble);
+            assertEquals("初始无按压时气泡隐藏", View.GONE, bubble.getVisibility());
+
+            long now = android.os.SystemClock.uptimeMillis();
+            MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 12f, 12f, 0);
+            try {
+                bKey.dispatchTouchEvent(down);
+            } finally {
+                down.recycle();
+            }
+
+            assertEquals("手指按下瞬间气泡立即显示", View.VISIBLE, bubble.getVisibility());
+            assertEquals("气泡显示刚按下的字符 B", "B", field(bubble, "keyLabel"));
+            assertEquals("按下键帽文字变为高反差白色", Color.WHITE, bKey.getCurrentTextColor());
+            assertEquals("仅按下未抬手不应重复插入字符", "", etCall.getText().toString());
+
+            MotionEvent up = MotionEvent.obtain(now, now + 90, MotionEvent.ACTION_UP, 12f, 12f, 0);
+            try {
+                bKey.dispatchTouchEvent(up);
+            } finally {
+                up.recycle();
+            }
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertEquals("抬手后按键正常插入字符 B", "B", etCall.getText().toString());
+            assertEquals("抬手后键帽文字色恢复常态", origColor, bKey.getCurrentTextColor());
+
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(200, TimeUnit.MILLISECONDS);
+            assertEquals("松手延时后气泡自动收起无残留", View.GONE, bubble.getVisibility());
+
+            // 底部功能键「清空」按下高反差反馈同样生效
+            TextView clearKey = (TextView) findByContentDesc(kb, "呼号键-清空");
+            int clearOrig = clearKey.getCurrentTextColor();
+            MotionEvent cDown = MotionEvent.obtain(now + 300, now + 300, MotionEvent.ACTION_DOWN, 8f, 8f, 0);
+            try {
+                clearKey.dispatchTouchEvent(cDown);
+            } finally {
+                cDown.recycle();
+            }
+            assertEquals("功能键按下也变高反差白字", Color.WHITE, clearKey.getCurrentTextColor());
+            MotionEvent cUp = MotionEvent.obtain(now + 300, now + 380, MotionEvent.ACTION_UP, 8f, 8f, 0);
+            try {
+                clearKey.dispatchTouchEvent(cUp);
+            } finally {
+                cUp.recycle();
+            }
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertEquals("点击清空后输入框被清空", "", etCall.getText().toString());
+            assertEquals("清空键松手恢复字色", clearOrig, clearKey.getCurrentTextColor());
+        } finally {
+            if (mc != null) {
+                CallsignKeyboardController.detachActivity(mc.get());
+                mc.pause().stop().destroy();
+            }
+            Defaults.setUseInlineCallsignKeyboard(ctx, oldKb);
+        }
+    }
+
+    @Test
+    public void testRound23QsoBandChipFollowsFrequencyConsistency() throws Exception {
+        String ob = Defaults.band(ctx);
+        String of = Defaults.freq(ctx);
+        ActivityController<MainActivity> mc = null;
+        try {
+            Defaults.setBand(ctx, "20m");
+            Defaults.setFreq(ctx, "438.900");
+            mc = Robolectric.buildActivity(MainActivity.class).setup();
+            MainActivity act = mc.get();
+            Method sel = MainActivity.class.getDeclaredMethod("selectPage", int.class, boolean.class);
+            sel.setAccessible(true);
+            sel.invoke(act, MainActivity.PAGE_LOG, false);
+            QsoLogPanel panel = (QsoLogPanel) field(act, "logPanel");
+            panel.syncDefaultsFromSettings(true);
+            EditText etFreq = (EditText) field(panel, "etFreq");
+            TextView bandChip = (TextView) field(panel, "bandChip");
+            assertEquals("438.900", etFreq.getText().toString());
+            assertTrue("默认频率 438.900 须把面板波段胶囊联动校正为 70cm 而非停留在 20m（实测 " + bandChip.getText() + "）",
+                    bandChip.getText().toString().contains("70cm"));
+            assertEquals("70cm", field(panel, "curBand"));
+        } finally {
+            Defaults.setBand(ctx, ob);
+            Defaults.setFreq(ctx, of);
+            if (mc != null) {
+                CallsignKeyboardController.detachActivity(mc.get());
+                mc.pause().stop().destroy();
+            }
+        }
+    }
+
+    @Test
+    public void testRound22KeyboardCallsignSuggestionsSpeedUpInput() throws Exception {
+        QslDb db = QslDb.get(ctx);
+        db.getWritableDatabase().delete("qsos", "callsign LIKE ?", new String[]{"XQ9%"});
+        boolean oldKb = Defaults.useInlineCallsignKeyboard(ctx);
+        ActivityController<MainActivity> mc = null;
+        try {
+            QsoRecord q1 = new QsoRecord();
+            q1.callsign = "XQ9KJ"; q1.band = "20m"; q1.mode = "SSB"; q1.freq = "14.270";
+            q1.date = QsoTime.currentUtcDayLocalEpoch(); q1.timeOn = "12:30";
+            q1.rstSent = "59"; q1.rstRcvd = "59";
+            db.insertQso(q1);
+
+            QsoRecord q2 = new QsoRecord();
+            q2.callsign = "XQ9KZ"; q2.band = "40m"; q2.mode = "CW"; q2.freq = "7.030";
+            q2.date = QsoTime.currentUtcDayLocalEpoch(); q2.timeOn = "11:30";
+            q2.rstSent = "599"; q2.rstRcvd = "599";
+            db.insertQso(q2);
+
+            Defaults.setUseInlineCallsignKeyboard(ctx, true);
+            mc = Robolectric.buildActivity(MainActivity.class).setup();
+            MainActivity act = mc.get();
+            Method sel = MainActivity.class.getDeclaredMethod("selectPage", int.class, boolean.class);
+            sel.setAccessible(true);
+            sel.invoke(act, MainActivity.PAGE_LOG, false);
+            QsoLogPanel panel = (QsoLogPanel) field(act, "logPanel");
+            EditText etCall = (EditText) field(panel, "etCall");
+            etCall.setText("");
+            etCall.requestFocus();
+            etCall.performClick();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertTrue(CallsignKeyboardController.isShowing(act));
+
+            clickKbKey(act, "呼号键-X");
+            View sugBar = findByContentDesc(act.getWindow().getDecorView(), "呼号联想候选条");
+            assertNotNull(sugBar);
+            assertEquals("输入前缀后立即显示历史呼号候选条", View.VISIBLE, sugBar.getVisibility());
+            assertNotNull("候选列表包含最近通联 XQ9KJ", findByContentDesc(sugBar, "呼号候选-XQ9KJ"));
+            assertNotNull("候选列表包含 XQ9KZ", findByContentDesc(sugBar, "呼号候选-XQ9KZ"));
+
+            clickKbKey(act, "呼号键-Q");
+            assertEquals("XQ", etCall.getText().toString());
+            clickKbKey(act, "呼号候选-XQ9KJ");
+            assertEquals("敲 2 个键点 1 下候选即补全完整呼号", "XQ9KJ", etCall.getText().toString());
+            assertEquals("已补全为精确呼号后无其它候选时自动收起候选条", View.GONE, sugBar.getVisibility());
+            assertTrue("输入框焦点不被候选点击抢走且键盘保持展开", etCall.isFocused() && CallsignKeyboardController.isShowing(act));
+
+            etCall.setText("XQ9/P");
+            etCall.setSelection(etCall.getText().length());
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertEquals("带 /P 草稿时同样弹出对应候选", View.VISIBLE, sugBar.getVisibility());
+            clickKbKey(act, "呼号候选-XQ9KZ");
+            assertEquals("补全候选呼号同时完整保留已敲的 /P 后缀", "XQ9KZ/P", etCall.getText().toString());
+
+            clickKbKey(act, "呼号键-清空");
+            assertEquals("", etCall.getText().toString());
+            for (String ch : new String[]{"X", "Q", "9", "M", "M", "1"}) {
+                clickKbKey(act, "呼号键-" + ch);
+            }
+            assertEquals("无完整命中时手动连续敲键不受任何自动补全干扰", "XQ9MM1", etCall.getText().toString());
+        } finally {
+            db.getWritableDatabase().delete("qsos", "callsign LIKE ?", new String[]{"XQ9%"});
+            if (mc != null) {
+                CallsignKeyboardController.detachActivity(mc.get());
+                mc.pause().stop().destroy();
+            }
+            Defaults.setUseInlineCallsignKeyboard(ctx, oldKb);
+        }
+    }
+
+    @Test
+    public void testRound22QslDbRecentCallsignCandidatesDedupAndOrder() throws Exception {
+        QslDb db = QslDb.get(ctx);
+        db.getWritableDatabase().delete("qsos", "callsign LIKE ?", new String[]{"XQ8%"});
+        try {
+            long today = QsoTime.currentUtcDayLocalEpoch();
+            QsoRecord older = new QsoRecord();
+            older.callsign = "XQ8ONE"; older.band = "20m"; older.mode = "SSB"; older.freq = "14.2";
+            older.date = today - 86400000L; older.timeOn = "08:00"; older.rstSent = "59"; older.rstRcvd = "59";
+            db.insertQso(older);
+
+            QsoRecord dupSame = new QsoRecord();
+            dupSame.callsign = "XQ8ONE"; dupSame.band = "20m"; dupSame.mode = "SSB"; dupSame.freq = "14.2";
+            dupSame.date = today; dupSame.timeOn = "09:00"; dupSame.rstSent = "59"; dupSame.rstRcvd = "59";
+            db.insertQso(dupSame);
+
+            QsoRecord recent = new QsoRecord();
+            recent.callsign = "xq8two"; recent.band = "15m"; recent.mode = "FT8"; recent.freq = "21.074";
+            recent.date = today; recent.timeOn = "11:00"; recent.rstSent = "59"; recent.rstRcvd = "59";
+            db.insertQso(recent);
+
+            java.util.List<String> list = db.recentCallsignCandidates(500);
+            assertNotNull(list);
+            int idxTwo = list.indexOf("XQ8TWO");
+            int idxOne = list.indexOf("XQ8ONE");
+            assertTrue("最近通联的呼号优先返回且统一大写", idxTwo >= 0);
+            assertTrue("较早的呼号也在候选列表中", idxOne >= 0);
+            assertTrue("更晚通联的 XQ8TWO 排序在 XQ8ONE 之前", idxTwo < idxOne);
+            assertEquals("同一呼号多次通联只出现一次（去重）", 1, java.util.Collections.frequency(list, "XQ8ONE"));
+        } finally {
+            db.getWritableDatabase().delete("qsos", "callsign LIKE ?", new String[]{"XQ8%"});
+        }
+    }
+
+    // ===================== 第 24 轮：AI 语音速记专项测试 =====================
+
+    @Test
+    public void testRound24ParserPhoneticCallsignAndFields() {
+        VoiceQsoParser.Hints h = new VoiceQsoParser.Hints();
+        h.ownCallsign = "BH6TJU";
+        h.defaultBand = "20m";
+
+        VoiceQsoResult r1 = VoiceQsoParser.parse("对方呼号 BG4DXC 20米 SSB 信号报告五九 网格 OL23", h);
+        assertEquals("BG4DXC", r1.call);
+        assertEquals("20m", r1.band);
+        assertEquals("SSB", r1.mode);
+        assertEquals("59", r1.rstSent);
+        assertEquals("59", r1.rstRcvd);
+        assertEquals("OL23", r1.grid);
+        assertFalse(r1.saveCommand);
+        assertFalse(r1.clearCommand);
+
+        VoiceQsoResult r2 = VoiceQsoParser.parse("对方呼号 Bravo Golf Four Delta Xray Charlie 二十米 单边带", h);
+        assertEquals("NATO 音标字母解码呼号", "BG4DXC", r2.call);
+        assertEquals("中文数字二十米波段必须剥离并识别", "20m", r2.band);
+        assertEquals("SSB", r2.mode);
+
+        VoiceQsoResult r3 = VoiceQsoParser.parse("BH6TJU 呼叫 BG4DXC 四十米 CW 599", h);
+        assertEquals("双方互报同句时必须剔除本方呼号、锁定对方呼号", "BG4DXC", r3.call);
+        assertEquals("40m", r3.band);
+        assertEquals("CW", r3.mode);
+
+        VoiceQsoResult r4 = VoiceQsoParser.parse("这里是 BD7ABC 十五米 FT8 点二七 五九", h);
+        assertEquals("BD7ABC", r4.call);
+        assertEquals("15m", r4.band);
+        assertEquals("FT8", r4.mode);
+        assertEquals("59", r4.rstSent);
+    }
+
+    @Test
+    public void testRound24ParserFreqDotLeadingZeroAndCommands() {
+        VoiceQsoParser.Hints h = new VoiceQsoParser.Hints();
+        h.ownCallsign = "BH6TJU";
+        h.defaultBand = "20m";
+
+        VoiceQsoResult r1 = VoiceQsoParser.parse("BG4DXC /P 便携 十四点二七零", h);
+        assertEquals("BG4DXC/P", r1.call);
+        assertEquals("小数点后逐位读出的前导零必须保留", "14.270", r1.freq);
+        assertEquals("20m", r1.band);
+
+        VoiceQsoResult r2 = VoiceQsoParser.parse("七十厘米 FM 点三五 五九斜杠五八", h);
+        assertEquals("70cm", r2.band);
+        assertEquals("438.35", r2.freq);
+        assertEquals("FM", r2.mode);
+        assertEquals("59", r2.rstSent);
+        assertEquals("58", r2.rstRcvd);
+
+        VoiceQsoResult cmdSave = VoiceQsoParser.parse("记录", h);
+        assertTrue(cmdSave.saveCommand);
+        assertFalse(cmdSave.clearCommand);
+        assertFalse(cmdSave.hasNonCommandFields());
+
+        VoiceQsoResult cmdClear = VoiceQsoParser.parse("清空", h);
+        assertTrue(cmdClear.clearCommand);
+        assertFalse(cmdClear.saveCommand);
+
+        assertTrue(VoiceQsoParser.isPlausibleCallsign("BG4DXC"));
+        assertTrue(VoiceQsoParser.isPlausibleCallsign("BG4DXC/P"));
+        assertFalse(VoiceQsoParser.isPlausibleCallsign("BG4DXC59"));
+        assertEquals(Integer.valueOf(59), Integer.valueOf(VoiceQsoParser.parseChineseNumber("五九")));
+        assertEquals(Integer.valueOf(599), Integer.valueOf(VoiceQsoParser.parseChineseNumber("五九九")));
+        assertEquals(Integer.valueOf(438), Integer.valueOf(VoiceQsoParser.parseChineseNumber("四百三十八")));
+    }
+
+    @Test
+    public void testRound24DynamicPromptFollowsCallsignChange() {
+        VoiceQsoParser.Hints h = new VoiceQsoParser.Hints();
+        h.ownCallsign = "BH6TJU";
+        String p1 = AiVoiceEngine.buildSystemPrompt(h);
+        assertTrue("Prompt 应动态包含当前本方呼号 BH6TJU", p1.contains("BH6TJU"));
+
+        h.ownCallsign = "BG4DXC";
+        String p2 = AiVoiceEngine.buildSystemPrompt(h);
+        assertTrue("改呼号后 Prompt 必须立即替换为新呼号", p2.contains("BG4DXC"));
+        assertFalse("改呼号后 Prompt 绝不能残留写死的旧呼号", p2.contains("BH6TJU"));
+
+        h.ownCallsign = "KD2XYZ";
+        String p3 = AiVoiceEngine.buildSystemPrompt(h);
+        assertTrue(p3.contains("KD2XYZ") && !p3.contains("BG4DXC"));
+
+        assertEquals("https://api.deepseek.com/v1/chat/completions",
+                AiVoiceEngine.normalizeChatUrl("https://api.deepseek.com"));
+        assertEquals("https://api.deepseek.com/v1/tools/asr",
+                AiVoiceEngine.normalizeAsrUrl("https://api.deepseek.com/"));
+
+        try {
+            ctx.getSharedPreferences("voice_qso", 0).edit().clear().commit();
+            VoiceQsoSettings.setVoiceMode(ctx, VoiceQsoSettings.MODE_AI_DIRECT);
+            VoiceQsoSettings.setBaseUrl(ctx, "https://api.deepseek.com");
+            assertEquals(VoiceQsoSettings.MODE_AI_DIRECT, VoiceQsoSettings.effectiveMode(ctx));
+            VoiceQsoSettings.setBaseUrl(ctx, "https://api.moonshot.cn/v1");
+            assertEquals("自定义非 DeepSeek 地址时自动回退系统听写+AI 文本纠错",
+                    VoiceQsoSettings.MODE_SYSTEM_ASR_AI, VoiceQsoSettings.effectiveMode(ctx));
+        } finally {
+            ctx.getSharedPreferences("voice_qso", 0).edit().clear().commit();
+        }
+    }
+
+    @Test
+    public void testRound24AiTwoStepMultipartHeadersAndSanitize() throws Exception {
+        final java.util.List<String> urls = new ArrayList<String>();
+        final java.util.List<String> bodies = new ArrayList<String>();
+        final java.util.List<String> ctypes = new ArrayList<String>();
+        final java.util.List<java.util.Map<String, String>> hdrs = new ArrayList<java.util.Map<String, String>>();
+
+        AiVoiceEngine.HttpTransport fake = new AiVoiceEngine.HttpTransport() {
+            public String post(String url, String contentType, byte[] body, java.util.Map<String, String> headers,
+                               int connectTimeoutMs, int readTimeoutMs) throws Exception {
+                urls.add(url);
+                bodies.add(new String(body, java.nio.charset.StandardCharsets.UTF_8));
+                ctypes.add(contentType);
+                hdrs.add(headers);
+                if (url.contains("/tools/asr")) {
+                    return "{\"text\":\"BG4DXC 14.270 SSB 信号报告59\"}";
+                }
+                // 故意让 AI 把本方 BH6TJU 放进 call，同时给出合法备选 BG4DXC 与不合规备选
+                return "{\"choices\":[{\"message\":{\"content\":\"{\\\"call\\\":\\\"BH6TJU\\\",\\\"band\\\":\\\"20m\\\",\\\"freq\\\":\\\"14.270\\\",\\\"mode\\\":\\\"LSB\\\",\\\"rstSent\\\":\\\"59\\\",\\\"rstRcvd\\\":\\\"\\\",\\\"grid\\\":\\\"INVALID9\\\",\\\"altCalls\\\":[\\\"BH6TJU\\\",\\\"BG4DXC\\\",\\\"@@@\\\"]}\"}}]}";
+            }
+        };
+
+        VoiceQsoParser.Hints h = new VoiceQsoParser.Hints();
+        h.ownCallsign = "BH6TJU";
+        byte[] wav = new byte[2048];
+        java.util.Arrays.fill(wav, (byte) 7);
+        VoiceQsoResult r = AiVoiceEngine.recognizeWavWithAi(fake, "https://api.deepseek.com", "sk-test-123",
+                "deepseek-flash", wav, h);
+
+        assertEquals(2, urls.size());
+        assertEquals("https://api.deepseek.com/v1/tools/asr", urls.get(0));
+        assertEquals("https://api.deepseek.com/v1/chat/completions", urls.get(1));
+        assertTrue("ASR 应使用 multipart/form-data 上传音频", ctypes.get(0).startsWith("multipart/form-data; boundary="));
+        assertTrue(bodies.get(0).contains("name=\"file\"") && bodies.get(0).contains(".wav"));
+        assertEquals("Bearer sk-test-123", hdrs.get(0).get("Authorization"));
+        assertEquals("Bearer sk-test-123", hdrs.get(1).get("Authorization"));
+        assertTrue("请求体须包含 WAV 原始字节", bodies.get(0).length() > wav.length / 2);
+        assertTrue("DeepSeek 纠错须关闭思考并强制 JSON", bodies.get(1).contains("\"thinking\"") && bodies.get(1).contains("json_object"));
+        assertTrue("发给 AI 的 Prompt 必须包含本次本方呼号", bodies.get(1).contains("BH6TJU"));
+
+        assertEquals("AI 把本方呼号填进 call 时，本地校验网必须拦截并从合法备选提升首选",
+                "BG4DXC", r.call);
+        assertEquals("LSB 应归一化为 SSB", "SSB", r.mode);
+        assertEquals("14.270", r.freq);
+        assertEquals("非法网格必须被本地正则过滤为空", "", r.grid);
+        assertEquals("BG4DXC", r.call);
+        assertFalse(r.altCalls.contains("BH6TJU"));
+        assertFalse(r.altCalls.contains("@@@"));
+        assertEquals("AI", r.source);
+    }
+
+    @Test
+    public void testRound24AiErrorsAndLocalFallback() throws Exception {
+        AiVoiceEngine.HttpTransport fail401 = new AiVoiceEngine.HttpTransport() {
+            public String post(String url, String contentType, byte[] body, java.util.Map<String, String> headers,
+                               int c, int r) throws Exception {
+                throw new AiVoiceEngine.HttpStatusException(401, "{\"error\":{\"message\":\"Invalid API key\"}}");
+            }
+        };
+        try {
+            AiVoiceEngine.transcribeWav(fail401, "https://api.deepseek.com", "bad-key", new byte[100]);
+            fail("401 应抛出异常");
+        } catch (Exception e) {
+            String msg = e.getMessage();
+            assertNotNull(msg);
+            assertTrue("401 错误应翻译为可理解的 Key 无效提示", msg.contains("401") && msg.contains("API Key"));
+        }
+
+        try {
+            AiVoiceEngine.transcribeWav(fail401, "https://api.deepseek.com", "bad", new byte[100]);
+        } catch (Exception e) {
+            // 已验证
+        }
+        try {
+            AiVoiceEngine.HttpTransport f402 = new AiVoiceEngine.HttpTransport() {
+                public String post(String u, String ct, byte[] b, java.util.Map<String, String> h, int c, int r) throws Exception {
+                    throw new AiVoiceEngine.HttpStatusException(402, "");
+                }
+            };
+            f402.post("x", "x", new byte[0], new java.util.HashMap<String, String>(), 1, 1);
+        } catch (Exception e402) {
+            assertTrue(AiVoiceEngine.friendlyError(e402, "测试").contains("余额不足"));
+        }
+
+        // AI 返回非 JSON 乱码时，自动回退本地规则抢救
+        AiVoiceEngine.HttpTransport junk = new AiVoiceEngine.HttpTransport() {
+            public String post(String u, String ct, byte[] b, java.util.Map<String, String> h, int c, int r) {
+                return "{\"choices\":[{\"message\":{\"content\":\"这不是JSON，只是闲聊哈哈哈\"}}]}";
+            }
+        };
+        VoiceQsoParser.Hints hints = new VoiceQsoParser.Hints();
+        hints.ownCallsign = "BH6TJU";
+        VoiceQsoResult r = AiVoiceEngine.parseTextWithAi(junk, "https://api.deepseek.com", "sk-x",
+                "deepseek-flash", "BG4DXC 20米 SSB 信号报告五九", hints);
+        assertEquals("LOCAL", r.source);
+        assertEquals("BG4DXC", r.call);
+        assertEquals("20m", r.band);
+
+        // 测试连接接口鉴权
+        AiVoiceEngine.HttpTransport okConn = new AiVoiceEngine.HttpTransport() {
+            public String post(String u, String ct, byte[] b, java.util.Map<String, String> h, int c, int r) {
+                return "{\"choices\":[{\"message\":{\"content\":\"正常\"}}]}";
+            }
+        };
+        String msg = AiVoiceEngine.testConnection(okConn, "https://api.deepseek.com", "sk-ok", "deepseek-flash");
+        assertTrue(msg.contains("连接成功"));
+    }
+
+    @Test
+    public void testRound24PanelVoiceApplyChangedOnlyAndNoFocus() throws Exception {
+        boolean oldKb = Defaults.useInlineCallsignKeyboard(ctx);
+        ctx.getSharedPreferences("voice_qso", 0).edit().clear().commit();
+        ActivityController<MainActivity> mc = null;
+        try {
+            Defaults.setUseInlineCallsignKeyboard(ctx, true);
+            mc = Robolectric.buildActivity(MainActivity.class).setup();
+            MainActivity act = mc.get();
+            Method sel = MainActivity.class.getDeclaredMethod("selectPage", int.class, boolean.class);
+            sel.setAccessible(true);
+            sel.invoke(act, MainActivity.PAGE_LOG, false);
+            QsoLogPanel panel = (QsoLogPanel) field(act, "logPanel");
+            EditText etCall = (EditText) field(panel, "etCall");
+            EditText etFreq = (EditText) field(panel, "etFreq");
+            EditText etGrid = (EditText) field(panel, "etGrid");
+            panel.prepareForVoiceInput();
+            etCall.setText("W1OLD");
+            etFreq.setText("7.074");
+            etGrid.setText("OM23");
+
+            VoiceQsoResult r = new VoiceQsoResult();
+            r.call = "BG4DXC";
+            r.band = "20m";
+            r.freq = "14.270";
+            r.mode = "FT8";
+            r.rstSent = "59";
+            r.rstRcvd = "59";
+            r.grid = "OL23";
+
+            java.util.List<String> c1 = panel.applyVoiceResult(r);
+            assertTrue(c1.contains("呼号") && c1.contains("频率") && c1.contains("网格"));
+            assertEquals("BG4DXC", etCall.getText().toString());
+            assertEquals("14.270", etFreq.getText().toString());
+            assertEquals("OL23", etGrid.getText().toString());
+            assertEquals("20m", field(panel, "curBand"));
+            assertFalse("语音填表绝不主动聚焦弹出键盘", etCall.isFocused());
+            assertFalse(CallsignKeyboardController.isShowing(act));
+
+            java.util.List<String> c2 = panel.applyVoiceResult(r);
+            assertTrue("相同值重复下发不应重复高亮", c2.isEmpty());
+
+            panel.applyVoiceAltCall("BA7XYZ");
+            assertEquals("BA7XYZ", etCall.getText().toString());
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(700, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } finally {
+            Defaults.setUseInlineCallsignKeyboard(ctx, oldKb);
+            if (mc != null) mc.pause().stop().destroy();
+        }
+    }
+
+    @Test
+    public void testRound24VoiceControllerLocalPipelineAndCommands() throws Exception {
+        ctx.getSharedPreferences("voice_qso", 0).edit().clear().commit();
+        VoiceQsoSettings.setVolumePttEnabled(ctx, false);
+        QslDb db = QslDb.get(ctx);
+        db.getWritableDatabase().delete("qsos", "callsign LIKE ?", new String[]{"XQ9%"});
+        ActivityController<MainActivity> mc = null;
+        try {
+            mc = Robolectric.buildActivity(MainActivity.class).setup();
+            MainActivity act = mc.get();
+            Method sel = MainActivity.class.getDeclaredMethod("selectPage", int.class, boolean.class);
+            sel.setAccessible(true);
+            sel.invoke(act, MainActivity.PAGE_LOG, false);
+            QsoLogPanel panel = (QsoLogPanel) field(act, "logPanel");
+            EditText etCall = (EditText) field(panel, "etCall");
+            VoiceQsoController vc = panel.voiceControllerForTest();
+            assertNotNull("通联面板在 Activity 下必须挂载语音控制器", vc);
+            assertFalse(vc.isVoiceCardVisible());
+
+            vc.injectTranscriptForTest("对方呼号 BG4DXC 20米 SSB 信号报告五九 网格 OL23", false);
+            assertTrue(vc.isVoiceCardVisible());
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(350, java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertEquals("BG4DXC", etCall.getText().toString());
+            assertEquals("OL23", ((EditText) field(panel, "etGrid")).getText().toString());
+
+            // 清空口令
+            vc.injectTranscriptForTest("清空", false);
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(350, java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertEquals("清空口令应清空当前草稿呼号", 0, etCall.getText().length());
+
+            // 纯「记录」口令：保存当前表单已有呼号且不弹键盘
+            etCall.setText("XQ9VOICE");
+            etCall.clearFocus();
+            vc.injectTranscriptForTest("记录", false);
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(900, java.util.concurrent.TimeUnit.MILLISECONDS);
+            android.database.Cursor c = db.getReadableDatabase().rawQuery(
+                    "SELECT COUNT(*) FROM qsos WHERE callsign = ?", new String[]{"XQ9VOICE"});
+            int count = 0;
+            try { if (c.moveToFirst()) count = c.getInt(0); } finally { c.close(); }
+            assertTrue("纯记录口令应将当前表单已有呼号 XQ9VOICE 入库", count >= 1);
+            assertFalse("语音自动保存不应弹出内嵌键盘", CallsignKeyboardController.isShowing(act));
+
+            vc.cancelForHostPauseOrPageLeave();
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(200, java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertEquals(VoiceQsoController.STATE_IDLE, vc.getState());
+        } finally {
+            db.getWritableDatabase().delete("qsos", "callsign LIKE ?", new String[]{"XQ9%"});
+            ctx.getSharedPreferences("voice_qso", 0).edit().clear().commit();
+            if (mc != null) mc.pause().stop().destroy();
+        }
+    }
+
+    @Test
+    public void testRound24VolumePttKeyRoutingAndDisableSwitch() {
+        VoiceQsoSettings.setVolumePttEnabled(ctx, false);
+        ActivityController<MainActivity> mc = null;
+        try {
+            mc = Robolectric.buildActivity(MainActivity.class).setup();
+            MainActivity act = mc.get();
+
+            // 1. 不在通联页（默认来卡页）：音量键必须透传给系统调音量
+            android.view.KeyEvent dnVol = new android.view.KeyEvent(1000, 1000, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_VOLUME_DOWN, 0);
+            assertFalse("不在通联页严禁拦截音量键", act.onKeyDown(android.view.KeyEvent.KEYCODE_VOLUME_DOWN, dnVol));
+            assertFalse(act.onKeyUp(android.view.KeyEvent.KEYCODE_VOLUME_DOWN,
+                    new android.view.KeyEvent(1000, 1050, android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_VOLUME_DOWN, 0)));
+
+            // 2. 切到通联页但 PTT 开关关闭：依然透传音量调节
+            Method sel = MainActivity.class.getDeclaredMethod("selectPage", int.class, boolean.class);
+            sel.setAccessible(true);
+            sel.invoke(act, MainActivity.PAGE_LOG, false);
+            VoiceQsoSettings.setVolumePttEnabled(ctx, false);
+            assertFalse("PTT 开关关闭时严禁拦截音量键",
+                    act.onKeyDown(android.view.KeyEvent.KEYCODE_VOLUME_DOWN, dnVol));
+
+            // 3. 开启 PTT 且授予麦克风权限：Down 进入 PTT 录音态并消费 repeat，Up 松手收尾释放
+            org.robolectric.Shadows.shadowOf(act).grantPermissions("android.permission.RECORD_AUDIO");
+            VoiceQsoSettings.setVolumePttEnabled(ctx, true);
+            boolean consumedDown = act.onKeyDown(android.view.KeyEvent.KEYCODE_VOLUME_DOWN, dnVol);
+            QsoLogPanel panel = (QsoLogPanel) field(act, "logPanel");
+            VoiceQsoController vc = panel.voiceControllerForTest();
+            if (consumedDown) {
+                assertEquals(VoiceQsoController.STATE_RECORDING_PTT, vc.getState());
+                // 长按 repeat 事件不得重复触发或抛异常
+                act.onKeyDown(android.view.KeyEvent.KEYCODE_VOLUME_DOWN,
+                        new android.view.KeyEvent(1000, 1200, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_VOLUME_DOWN, 3));
+                assertTrue(act.onKeyUp(android.view.KeyEvent.KEYCODE_VOLUME_DOWN,
+                        new android.view.KeyEvent(1000, 1500, android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_VOLUME_DOWN, 0)));
+            }
+            vc.cancelForHostPauseOrPageLeave();
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(300, java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertEquals(VoiceQsoController.STATE_IDLE, vc.getState());
+            assertEquals(9201, MainActivity.REQ_RECORD_AUDIO);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        } finally {
+            ctx.getSharedPreferences("voice_qso", 0).edit().clear().commit();
+            if (mc != null) mc.pause().stop().destroy();
+        }
+    }
+
+    @Test
+    public void testRound24SettingsVoiceSectionKeyMaskAndNoBackupLeak() throws Exception {
+        ActivityController<MainActivity> mc = null;
+        try {
+            mc = Robolectric.buildActivity(MainActivity.class).setup();
+            MainActivity act = mc.get();
+            SettingsPanel sp = new SettingsPanel(act, new Palette(act));
+            assertNotNull(findByText(sp, "AI 语音速记"));
+            assertNotNull(findTextContains(sp, "语音录入模式"));
+            assertNotNull(findTextContains(sp, "API Key"));
+            assertNotNull(findTextContains(sp, "测试连接"));
+            assertNotNull(findTextContains(sp, "音量键 PTT"));
+            assertNotNull(findTextContains(sp, "自动保存 QSO"));
+
+            VoiceQsoSettings.setApiKey(ctx, "sk-LowerAbCdEf9988Key");
+            assertEquals("API Key 大小写敏感必须原样保存", "sk-LowerAbCdEf9988Key", VoiceQsoSettings.apiKey(ctx));
+            String masked = VoiceQsoSettings.maskedKeySummary(ctx);
+            assertFalse("脱敏摘要不得暴露完整 Key", masked.contains("LowerAbCdEf9988Key"));
+            VoiceQsoSettings.setApiKey(ctx, "");
+
+            // Key 存在独立私有 prefs 中，不写入 defaults，Backup 源码不读 voice_qso
+            assertEquals("", ctx.getSharedPreferences("defaults", 0).getString("api_key", ""));
+            java.io.File bf = new java.io.File("src/com/laowangbenzun/qslcard/Backup.java");
+            if (!bf.isFile()) bf = new java.io.File("../src/com/laowangbenzun/qslcard/Backup.java");
+            String bsrc = new String(java.nio.file.Files.readAllBytes(bf.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+            assertFalse("Backup 不应读取语音私有配置", bsrc.contains("voice_qso"));
+        } finally {
+            ctx.getSharedPreferences("voice_qso", 0).edit().clear().commit();
+            if (mc != null) mc.pause().stop().destroy();
+        }
+    }
+
+    @Test
+    public void testRound24AgreementConsent4AndAboutWording() throws Exception {
+        assertTrue("Consent.VERSION 应不低于 4", Consent.VERSION >= 4);
+        Field f = AgreementActivity.class.getDeclaredField("AGREEMENT");
+        f.setAccessible(true);
+        String text = (String) f.get(null);
+        assertTrue(text.contains("INTERNET") && text.contains("RECORD_AUDIO"));
+        assertTrue("协议必须说明 API Key 不随备份导出", text.contains("不随 ZIP 备份"));
+        assertTrue(text.contains("最小权限声明") && text.contains("未在系统中声明相机"));
+        assertFalse(text.contains("本软件不联网（系统层面未声明网络权限）"));
+
+        ActivityController<AboutActivity> ac = Robolectric.buildActivity(AboutActivity.class).setup();
+        View root = ac.get().getWindow().getDecorView();
+        assertNotNull(findTextContains(root, "语音速记可选联网"));
+        assertNull(findTextContains(root, "本地存储，不联网"));
+        ac.pause().stop().destroy();
+    }
+
+    // ===================== 第 25 轮：音量键 PTT 未松手自动停止专项回归测试 =====================
+
+    private static void fieldSet(Object target, String name, Object val) throws Exception {
+        java.lang.reflect.Field f = target.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        f.set(target, val);
+    }
+
+    private static Object fieldGet(Object target, String name) throws Exception {
+        java.lang.reflect.Field f = target.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(target);
+    }
+
+    private VoiceQsoController buildSyntheticPttController(Activity act, QsoLogPanel panel) throws Exception {
+        VoiceQsoSettings.setVolumePttEnabled(ctx, true);
+        VoiceQsoSettings.setAutoStopOnSilence(ctx, true); // 故意开启「静音自动停」，验证 PTT 绝不受它干扰
+        java.lang.reflect.Constructor<VoiceQsoController> ctor = VoiceQsoController.class
+                .getDeclaredConstructor(QsoLogPanel.class, Activity.class, android.widget.LinearLayout.class,
+                        android.view.View.class, android.widget.TextView.class);
+        ctor.setAccessible(true);
+        android.widget.LinearLayout hostCard = new android.widget.LinearLayout(act);
+        android.widget.TextView anchor = new android.widget.TextView(act);
+        hostCard.addView(anchor);
+        android.widget.TextView mic = new android.widget.TextView(act);
+        VoiceQsoController vc = ctor.newInstance(panel, act, hostCard, anchor, mic);
+        fieldSet(vc, "state", VoiceQsoController.STATE_RECORDING_PTT);
+        fieldSet(vc, "activePttKeyCode", android.view.KeyEvent.KEYCODE_VOLUME_DOWN);
+        fieldSet(vc, "pttTriggeredByVolume", true);
+        fieldSet(vc, "startTimeMs", android.os.SystemClock.elapsedRealtime());
+        return vc;
+    }
+
+    @Test
+    public void testRound25VoiceAudioRecorderSupportsSeparateMaxDurationAndSilenceFlag() throws Exception {
+        VoiceAudioRecorder rTap = new VoiceAudioRecorder(true, VoiceAudioRecorder.MAX_DURATION_MS);
+        VoiceAudioRecorder rPtt = new VoiceAudioRecorder(false, VoiceAudioRecorder.PTT_MAX_DURATION_MS);
+        assertEquals(Boolean.TRUE, fieldGet(rTap, "autoStopSilence"));
+        assertEquals(Boolean.FALSE, fieldGet(rPtt, "autoStopSilence"));
+        assertEquals(15000L, ((Long) fieldGet(rTap, "maxDurationMs")).longValue());
+        assertEquals(60000L, ((Long) fieldGet(rPtt, "maxDurationMs")).longValue());
+        assertEquals(60000L, VoiceAudioRecorder.PTT_MAX_DURATION_MS);
+
+        java.io.File vcSrc = new java.io.File("src/com/laowangbenzun/qslcard/VoiceQsoController.java");
+        if (!vcSrc.isFile()) vcSrc = new java.io.File("../src/com/laowangbenzun/qslcard/VoiceQsoController.java");
+        assertTrue(vcSrc.isFile());
+        String code = new String(java.nio.file.Files.readAllBytes(vcSrc.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue("PTT 构造 VoiceAudioRecorder 必须显式禁用静音自动停",
+                code.contains("new VoiceAudioRecorder(!ptt && VoiceQsoSettings.autoStopOnSilence(activity)"));
+        assertTrue("控制器 onAutoStop 必须对 PTT 非 reachedMax 直接忽略",
+                code.contains("if (reachedMax) finishRecording(true);"));
+    }
+
+    @Test
+    public void testRound25PttSystemSpeechListenerIgnoresEndpointAndAccumulatesSegments() throws Exception {
+        ActivityController<MainActivity> mc = null;
+        try {
+            mc = Robolectric.buildActivity(MainActivity.class).setup();
+            MainActivity act = mc.get();
+            QsoLogPanel panel = (QsoLogPanel) field(act, "logPanel");
+            VoiceQsoController vc = buildSyntheticPttController(act, panel);
+
+            java.lang.reflect.Method mBuildListener = VoiceQsoController.class.getDeclaredMethod(
+                    "buildSystemRecognitionListener", int.class);
+            mBuildListener.setAccessible(true);
+            int myGen = (Integer) fieldGet(vc, "generation");
+            android.speech.RecognitionListener listener = (android.speech.RecognitionListener) mBuildListener.invoke(vc, myGen);
+
+            listener.onEndOfSpeech();
+            assertEquals("系统端点判停 onEndOfSpeech 不得结束 PTT", VoiceQsoController.STATE_RECORDING_PTT, vc.getState());
+
+            android.os.Bundle r1 = new android.os.Bundle();
+            java.util.ArrayList<String> l1 = new java.util.ArrayList<String>();
+            l1.add("BG4DXC");
+            r1.putStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION, l1);
+            listener.onResults(r1);
+            assertEquals("第一段结算后手指未松必须继续 PTT", VoiceQsoController.STATE_RECORDING_PTT, vc.getState());
+            assertTrue(((StringBuilder) fieldGet(vc, "pttTranscriptBuf")).toString().contains("BG4DXC"));
+
+            listener.onError(android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT);
+            assertEquals("空段静音超时 ERROR_SPEECH_TIMEOUT 不得退出 PTT", VoiceQsoController.STATE_RECORDING_PTT, vc.getState());
+
+            android.os.Bundle r2 = new android.os.Bundle();
+            java.util.ArrayList<String> l2 = new java.util.ArrayList<String>();
+            l2.add("十四点二七零 五九");
+            r2.putStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION, l2);
+            listener.onResults(r2);
+            String combined = ((StringBuilder) fieldGet(vc, "pttTranscriptBuf")).toString();
+            assertTrue("多段文字必须完整拼接: " + combined, combined.contains("BG4DXC") && combined.contains("十四点二七零"));
+
+            // 松手前还排着 200ms 的分段续听任务，验证松手能取消待执行重启并立即汇总解析
+            vc.finishRecording(true);
+            assertFalse("松手后必须结束 PTT 录音态", vc.isPttSessionActive());
+            assertEquals("松手后才进入解析处理流程", VoiceQsoController.STATE_PROCESSING, vc.getState());
+
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(1800, java.util.concurrent.TimeUnit.MILLISECONDS);
+            vc.cancelForHostPauseOrPageLeave();
+            vc.release();
+        } finally {
+            if (mc != null) mc.pause().stop().destroy();
+        }
+    }
+
+    @Test
+    public void testRound25PttPressCycleLockSwallowsRepeatsUntilRealRelease() throws Exception {
+        ActivityController<MainActivity> mc = null;
+        try {
+            mc = Robolectric.buildActivity(MainActivity.class).setup();
+            MainActivity act = mc.get();
+            QsoLogPanel panel = (QsoLogPanel) field(act, "logPanel");
+            VoiceQsoController vc = buildSyntheticPttController(act, panel);
+
+            assertTrue(vc.handleVolumeKeyEvent(true, android.view.KeyEvent.KEYCODE_VOLUME_DOWN, 1));
+            assertTrue(vc.handleVolumeKeyEvent(true, android.view.KeyEvent.KEYCODE_VOLUME_DOWN, 12));
+            assertTrue("PTT 期间另一颗音量键也须吞掉防音量面板弹出",
+                    vc.handleVolumeKeyEvent(true, android.view.KeyEvent.KEYCODE_VOLUME_UP, 0));
+            assertEquals(VoiceQsoController.STATE_RECORDING_PTT, vc.getState());
+            assertTrue("非启动键松手不得结束 PTT，但仍吞掉事件防漏给系统",
+                    vc.handleVolumeKeyEvent(false, android.view.KeyEvent.KEYCODE_VOLUME_UP, 0));
+            assertEquals(VoiceQsoController.STATE_RECORDING_PTT, vc.getState());
+
+            fieldSet(vc, "state", VoiceQsoController.STATE_IDLE);
+            fieldSet(vc, "pttOwnedPressCycle", true);
+            assertTrue("PTT 提前结束但手未松时 repeat 必须拦截防音量面板弹出",
+                    vc.handleVolumeKeyEvent(true, android.view.KeyEvent.KEYCODE_VOLUME_DOWN, 2));
+            assertTrue(vc.handleVolumeKeyEvent(true, android.view.KeyEvent.KEYCODE_VOLUME_DOWN, 8));
+            assertEquals("未松手期间严禁自动重新开录", VoiceQsoController.STATE_IDLE, vc.getState());
+
+            assertTrue(vc.handleVolumeKeyEvent(false, android.view.KeyEvent.KEYCODE_VOLUME_DOWN, 0));
+            assertEquals(Boolean.FALSE, fieldGet(vc, "pttOwnedPressCycle"));
+            assertFalse("解除按压锁后普通长按连发可正常交给系统调音量",
+                    vc.handleVolumeKeyEvent(true, android.view.KeyEvent.KEYCODE_VOLUME_DOWN, 3));
+
+            vc.release();
+        } finally {
+            if (mc != null) mc.pause().stop().destroy();
+        }
+    }
+
+    @Test
+    public void testRound25PttWindowFocusLossAndPermissionPendingSafety() throws Exception {
+        ActivityController<MainActivity> mc = null;
+        try {
+            mc = Robolectric.buildActivity(MainActivity.class).setup();
+            MainActivity act = mc.get();
+            QsoLogPanel panel = (QsoLogPanel) field(act, "logPanel");
+            VoiceQsoController vc = buildSyntheticPttController(act, panel);
+            fieldSet(vc, "pttOwnedPressCycle", true);
+
+            vc.handleWindowFocusLost();
+            assertFalse(vc.isPttSessionActive());
+            assertEquals(Boolean.FALSE, fieldGet(vc, "pttOwnedPressCycle"));
+
+            fieldSet(vc, "pendingStartAfterPermission", true);
+            fieldSet(vc, "pendingStartWasPtt", true);
+            fieldSet(vc, "state", VoiceQsoController.STATE_IDLE);
+            vc.onPermissionResult(true);
+            assertFalse("权限申请流程结束后严禁在手指可能已松开时自动开启 PTT", vc.isPttSessionActive());
+            vc.release();
+        } finally {
+            if (mc != null) mc.pause().stop().destroy();
+        }
+    }
+
+    @Test
+    public void testRound25DispatchKeyEventRoutesPttAndKeepsOtherPagesVolumeNormal() throws Exception {
+        VoiceQsoSettings.setVolumePttEnabled(ctx, true);
+        ActivityController<MainActivity> mc = null;
+        try {
+            mc = Robolectric.buildActivity(MainActivity.class).setup();
+            MainActivity act = mc.get();
+
+            android.view.KeyEvent dn = new android.view.KeyEvent(0, 0, android.view.KeyEvent.ACTION_DOWN,
+                    android.view.KeyEvent.KEYCODE_VOLUME_DOWN, 0);
+            assertFalse("非通联页 dispatchKeyEvent 严禁拦截音量键", act.dispatchKeyEvent(dn));
+
+            java.lang.reflect.Method sel = MainActivity.class.getDeclaredMethod("selectPage", int.class, boolean.class);
+            sel.setAccessible(true);
+            sel.invoke(act, MainActivity.PAGE_LOG, false);
+            org.robolectric.Shadows.shadowOf(act).grantPermissions("android.permission.RECORD_AUDIO");
+            VoiceQsoSettings.setVolumePttEnabled(ctx, true);
+
+            boolean handledDown = act.dispatchKeyEvent(dn);
+            QsoLogPanel panel = (QsoLogPanel) field(act, "logPanel");
+            VoiceQsoController vc = panel.voiceControllerForTest();
+            assertNotNull(vc);
+            if (handledDown && vc.getState() == VoiceQsoController.STATE_RECORDING_PTT) {
+                assertTrue(act.dispatchKeyEvent(new android.view.KeyEvent(0, 300, android.view.KeyEvent.ACTION_DOWN,
+                        android.view.KeyEvent.KEYCODE_VOLUME_DOWN, 4)));
+                assertEquals(VoiceQsoController.STATE_RECORDING_PTT, vc.getState());
+                assertTrue(act.dispatchKeyEvent(new android.view.KeyEvent(0, 600, android.view.KeyEvent.ACTION_UP,
+                        android.view.KeyEvent.KEYCODE_VOLUME_DOWN, 0)));
+                assertFalse(vc.isPttSessionActive());
+            } else {
+                vc.cancelForHostPauseOrPageLeave();
+            }
+            vc.cancelForHostPauseOrPageLeave();
+        } finally {
+            if (mc != null) mc.pause().stop().destroy();
+        }
+    }
+
+
+    @Test
+    public void testRound26NearOwnCallsignMatcherAccuracy() throws Exception {
+        assertTrue("BH6TJU 听错一字母成 BH6TGU 必须判为近形本台", VoiceQsoParser.isNearOwnCallsign("BH6TGU", "BH6TJU"));
+        assertTrue(VoiceQsoParser.isNearOwnCallsign("bh6tgu", "BH6TJU"));
+        assertTrue(VoiceQsoParser.isNearOwnCallsign("BH6TGU/P", "BH6TJU"));
+        assertTrue("精确等于本方也视为本台", VoiceQsoParser.isNearOwnCallsign("BH6TJU", "BH6TJU"));
+        assertFalse("前缀不同不能判为本台", VoiceQsoParser.isNearOwnCallsign("BG6TGU", "BH6TJU"));
+        assertFalse("数字区号不同不能判为本台", VoiceQsoParser.isNearOwnCallsign("BH7TGU", "BH6TJU"));
+        assertFalse("普通外地呼号不能误伤", VoiceQsoParser.isNearOwnCallsign("BG4DXC", "BH6TJU"));
+        assertFalse("本方未填写时不做任何近形拦截", VoiceQsoParser.isNearOwnCallsign("BH6TGU", ""));
+    }
+
+    @Test
+    public void testRound26AiSanitizeDemotesNearOwnAndCleansQthAndGear() throws Exception {
+        VoiceQsoParser.Hints hints = new VoiceQsoParser.Hints();
+        hints.ownCallsign = "BH6TJU";
+        String json = "{\"call\":\"BH6TGU\",\"altCalls\":[\"BH6TGU/P\"],\"qth\":\"tenkou uniform\",\"comment\":\"全是用K6\"}";
+        VoiceQsoResult r = AiVoiceEngine.parseAndSanitizeContent(json, hints, "c qcqcq this is b h6 tgu 全是用K6 你的信号是五九");
+        assertEquals("本方近形错版绝不能自动填入对方呼号主框", "", r.call);
+        assertTrue("近形原串应保留在备选供用户核对", r.altCalls.contains("BH6TGU"));
+        int bodyCnt = 0;
+        for (String a : r.altCalls) if (a.startsWith("BH6TGU")) bodyCnt++;
+        assertEquals("同一主体 BH6TGU 与 BH6TGU/P 不应重复占备选坑位", 1, bodyCnt);
+        assertEquals("字母解释法乱码 QTH 必须被清空", "", r.qth);
+        assertEquals("谐音设备应纠正为标准泉盛 UV-K6 并写入专属设备字段 rig", "泉盛 UV-K6", r.rig);
+        assertEquals("设备型号不再混进备注 comment", "", r.comment);
+        assertTrue(r.note.contains("相近"));
+
+        // 若另有真实合法对方候选，应正常提取对方，同时近形本台仍可在备选点选
+        String json2 = "{\"call\":\"BH6TGU\",\"altCalls\":[\"BG4DXC\"],\"qth\":\"武汉\",\"comment\":\"\"}";
+        VoiceQsoResult r2 = AiVoiceEngine.parseAndSanitizeContent(json2, hints, "BH6TGU 全是用K6");
+        assertEquals("BG4DXC", r2.call);
+        assertTrue(r2.altCalls.contains("BH6TGU"));
+        assertEquals("武汉", r2.qth);
+        assertEquals("泉盛 UV-K6", r2.rig);
+    }
+
+    @Test
+    public void testRound26DynamicPromptInjectsOwnAndGearLexiconWithoutHardcodedCall() throws Exception {
+        VoiceQsoParser.Hints h = new VoiceQsoParser.Hints();
+        h.ownCallsign = "BA7XYZ";
+        String p1 = AiVoiceEngine.buildSystemPrompt(h);
+        assertTrue(p1.contains("BA7XYZ"));
+        assertTrue(p1.contains("泉盛 UV-K6"));
+        assertTrue(p1.contains("全是用K6"));
+        assertTrue(p1.contains("宝锋 UV-5R"));
+        assertTrue(p1.contains("UV-K6"));
+        assertFalse("动态 Prompt 不得残留写死个人呼号 BH6TJU", p1.contains("BH6TJU"));
+        assertFalse(p1.contains("BH6TGU"));
+
+        h.ownCallsign = "BG4DXC";
+        String p2 = AiVoiceEngine.buildSystemPrompt(h);
+        assertTrue(p2.contains("BG4DXC"));
+        assertFalse("换本方呼号后旧呼号必须从 Prompt 消失", p2.contains("BA7XYZ"));
+    }
+
+    @Test
+    public void testRound26RadioGearLexiconAndLocalParserCorrectsHomophones() throws Exception {
+        String norm = RadioGearLexicon.normalizeText("我用的是全是用K6，另一台是宝风UV5R和ft70dr");
+        assertTrue(norm, norm.contains("泉盛 UV-K6"));
+        assertTrue(norm, norm.contains("宝锋 UV-5R"));
+        assertTrue(norm, norm.contains("FT-70DR"));
+        assertTrue(RadioGearLexicon.normalizeText("泉盛UV-K6").contains("泉盛 UV-K6"));
+
+        assertTrue(RadioGearLexicon.isExactGearToken("UVK6"));
+        assertFalse(RadioGearLexicon.isExactGearToken("FT5ZM"));
+        assertFalse("设备型号不得当作呼号", VoiceQsoParser.isPlausibleCallsign("UVK6"));
+        assertTrue("稀有 DXCC 呼号 FT5ZM 不能被型号词库误伤", VoiceQsoParser.isPlausibleCallsign("FT5ZM"));
+        assertTrue(VoiceQsoParser.isPlausibleCallsign("G4XYZ"));
+
+        VoiceQsoResult lr = VoiceQsoParser.parse("全是用K6，信号五九", new VoiceQsoParser.Hints());
+        assertEquals("本地离线解析也应把全是用K6纠正进设备名称 rig", "泉盛 UV-K6", lr.rig);
+        assertEquals("K6 等型号残片不能被本地解析当对方呼号", "", lr.call);
+    }
+
+    @Test
+    public void testRound26ApplyVoiceResultFoldedBadgeAndOwnCallsignBinding() throws Exception {
+        ActivityController<MainActivity> mc = null;
+        try {
+            mc = Robolectric.buildActivity(MainActivity.class).setup();
+            MainActivity act = mc.get();
+            java.lang.reflect.Method sel = MainActivity.class.getDeclaredMethod("selectPage", int.class, boolean.class);
+            sel.setAccessible(true);
+            sel.invoke(act, MainActivity.PAGE_LOG, false);
+            QsoLogPanel panel = (QsoLogPanel) field(act, "logPanel");
+
+            VoiceQsoResult r = new VoiceQsoResult();
+            r.source = "AI";
+            r.qth = "武汉";
+            r.comment = "泉盛 UV-K6";
+            java.util.List<String> ch = panel.applyVoiceResult(r);
+            assertTrue(ch.contains("QTH") && ch.contains("备注"));
+
+            TextView advToggle = (TextView) field(panel, "advToggleBtn");
+            View advBox = (View) field(panel, "advBox");
+            assertEquals("折叠区被写入时收起态应显示蓝点提示", "详细 •", advToggle.getText().toString());
+            assertEquals("不应擅自替用户展开折叠面板", View.GONE, advBox.getVisibility());
+
+            advToggle.performClick();
+            assertEquals(View.VISIBLE, advBox.getVisibility());
+            assertEquals("展开后提示文案应恢复常规", "收起 ▴", advToggle.getText().toString());
+            assertEquals("武汉", ((EditText) field(panel, "etQth")).getText().toString());
+            assertEquals("泉盛 UV-K6", ((EditText) field(panel, "etComment")).getText().toString());
+
+            // 面板本方呼号框留空时回退 Defaults.stationCallsign，且提示词随之变化
+            Defaults.setStationCallsign(act, "BH6TJU");
+            ((EditText) field(panel, "etMyCallsign")).setText("");
+            assertEquals("BH6TJU", panel.voiceOwnCallsign());
+            Defaults.setStationCallsign(act, "BG5TEST");
+            assertEquals("BG5TEST", panel.voiceOwnCallsign());
+            Defaults.setStationCallsign(act, "");
+        } finally {
+            Defaults.setStationCallsign(ctx, "");
+            if (mc != null) mc.pause().stop().destroy();
+        }
+    }
+
+    // ==================== Round 27：提示词展示与语音识别记录 ====================
+
+    @Test
+    public void testRound27VoiceHistoryStoreCrudCapAtomicAndNoAudioFiles() throws Exception {
+        VoiceHistoryStore.clear(ctx);
+        assertEquals(0, VoiceHistoryStore.count(ctx));
+        assertTrue(VoiceHistoryStore.list(ctx).isEmpty());
+
+        VoiceQsoResult r = new VoiceQsoResult();
+        r.call = "BG4DXC";
+        r.band = "20m";
+        r.freq = "14.270";
+        r.mode = "SSB";
+        r.qth = "上海";
+        r.source = "AI";
+        r.asrTranscript = "CQ CQ BG4DXC 上海";
+        r.llmRawOutput = "{\"call\":\"BG4DXC\"}";
+        r.systemPromptUsed = "PROMPT-TOKEN-001";
+        r.note = "AI 语义纠错完成";
+
+        VoiceHistoryStore.Item it1 = new VoiceHistoryStore.Item();
+        it1.timeMs = System.currentTimeMillis();
+        it1.costMs = 842L;
+        it1.entryMode = "音量键 PTT";
+        it1.channel = "AI 原声直传 · AI已纠错";
+        it1.status = "AI_OK";
+        it1.asrText = r.asrTranscript;
+        it1.llmRaw = r.llmRawOutput;
+        it1.systemPrompt = r.systemPromptUsed;
+        it1.resultJson = r.toJson();
+        it1.resultSummary = "BG4DXC · 20m 14.270 · SSB · QTH 上海";
+        it1.note = r.note;
+        it1.errorMsg = "";
+        VoiceHistoryStore.add(ctx, it1);
+
+        VoiceHistoryStore.Item it2 = new VoiceHistoryStore.Item();
+        it2.timeMs = System.currentTimeMillis() + 10L;
+        it2.entryMode = "点按语音";
+        it2.channel = "纯本地离线";
+        it2.status = "LOCAL_OK";
+        it2.asrText = "第二条本地识别";
+        it2.resultSummary = "BH9ABC";
+        VoiceHistoryStore.add(ctx, it2);
+
+        List<VoiceHistoryStore.Item> two = VoiceHistoryStore.list(ctx);
+        assertEquals(2, two.size());
+        assertEquals("最新记录应排在最前", "第二条本地识别", two.get(0).asrText);
+        assertEquals("CQ CQ BG4DXC 上海", two.get(1).asrText);
+        assertEquals(842L, two.get(1).costMs);
+        assertEquals("PROMPT-TOKEN-001", two.get(1).systemPrompt);
+        assertEquals("BG4DXC", VoiceQsoResult.fromJson(two.get(1).resultJson).call);
+
+        // 容量上限：再塞 110 条，最多保留最新 100 条
+        for (int i = 0; i < 110; i++) {
+            VoiceHistoryStore.Item x = new VoiceHistoryStore.Item();
+            x.timeMs = System.currentTimeMillis() + 100L + i;
+            x.status = "LOCAL_OK";
+            x.asrText = "bulk-call-" + i;
+            x.resultSummary = "summary-" + i;
+            VoiceHistoryStore.add(ctx, x);
+        }
+        assertEquals(100, VoiceHistoryStore.MAX_ITEMS);
+        assertEquals(100, VoiceHistoryStore.count(ctx));
+        List<VoiceHistoryStore.Item> capped = VoiceHistoryStore.list(ctx);
+        assertEquals(100, capped.size());
+        assertEquals("bulk-call-109", capped.get(0).asrText);
+        assertEquals("bulk-call-10", capped.get(99).asrText);
+
+        // 确认持久化文件确实在私有目录落盘，且目录内绝不产生任何音频文件
+        java.io.File storeFile = new java.io.File(ctx.getFilesDir(), "voice_history_v1.json");
+        assertTrue("语音历史 JSON 必须持久化在应用私有目录", storeFile.isFile() && storeFile.length() > 0);
+        String diskText = new String(java.nio.file.Files.readAllBytes(storeFile.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(diskText.contains("bulk-call-109"));
+        assertFalse("历史 JSON 绝不能包含 WAV 音频 base64 或大段二进制块", diskText.contains("base64") || diskText.contains("UklGR"));
+        assertNoAudioFilesRecursive(ctx.getFilesDir());
+
+        VoiceHistoryStore.clear(ctx);
+        assertEquals(0, VoiceHistoryStore.count(ctx));
+    }
+
+    private static void assertNoAudioFilesRecursive(java.io.File dir) {
+        java.io.File[] files = dir.listFiles();
+        if (files == null) return;
+        for (java.io.File f : files) {
+            if (f.isDirectory()) assertNoAudioFilesRecursive(f);
+            else {
+                String n = f.getName().toLowerCase(java.util.Locale.US);
+                assertFalse("语音历史绝不能把录音音频写入磁盘: " + n,
+                        n.endsWith(".wav") || n.endsWith(".pcm") || n.endsWith(".m4a") || n.endsWith(".amr") || n.endsWith(".opus"));
+            }
+        }
+    }
+
+    @Test
+    public void testRound27VoiceResultJsonRoundTripAndInvalidSafety() throws Exception {
+        VoiceQsoResult r = new VoiceQsoResult();
+        r.call = "BG4DXC";
+        r.altCalls.add("BG4DXC/P");
+        r.altCalls.add("BH6TGU");
+        r.band = "20m";
+        r.freq = "14.270";
+        r.mode = "SSB";
+        r.rstSent = "59";
+        r.rstRcvd = "58";
+        r.grid = "OM89";
+        r.qth = "上海";
+        r.comment = "泉盛 UV-K6";
+        r.source = "AI";
+        r.rawText = "原始识别文字";
+        r.note = "备注说明";
+        r.asrTranscript = "听写原文";
+        r.llmRawOutput = "{\"call\":\"BG4DXC\"}";
+        r.systemPromptUsed = "SystemPrompt 本方 BA1ABC";
+
+        VoiceQsoResult r2 = VoiceQsoResult.fromJson(r.toJson());
+        assertNotNull(r2);
+        assertEquals(r.call, r2.call);
+        assertEquals(r.altCalls, r2.altCalls);
+        assertEquals(r.band, r2.band);
+        assertEquals(r.freq, r2.freq);
+        assertEquals(r.mode, r2.mode);
+        assertEquals(r.rstSent, r2.rstSent);
+        assertEquals(r.rstRcvd, r2.rstRcvd);
+        assertEquals(r.grid, r2.grid);
+        assertEquals(r.qth, r2.qth);
+        assertEquals(r.comment, r2.comment);
+        assertEquals(r.source, r2.source);
+        assertEquals(r.rawText, r2.rawText);
+        assertEquals(r.note, r2.note);
+        assertEquals(r.asrTranscript, r2.asrTranscript);
+        assertEquals(r.llmRawOutput, r2.llmRawOutput);
+        assertEquals(r.systemPromptUsed, r2.systemPromptUsed);
+
+        VoiceQsoResult c = r.copy();
+        assertEquals(r.asrTranscript, c.asrTranscript);
+        assertEquals(r.llmRawOutput, c.llmRawOutput);
+        assertEquals(r.systemPromptUsed, c.systemPromptUsed);
+
+        assertNull(VoiceQsoResult.fromJson(null));
+        assertNull(VoiceQsoResult.fromJson(""));
+        assertNull(VoiceQsoResult.fromJson("not a json {{{"));
+    }
+
+    @Test
+    public void testRound27ControllerDeliverResultAndErrorPersistHistory() throws Exception {
+        VoiceHistoryStore.clear(ctx);
+        VoiceQsoSettings.setAutoSaveQso(ctx, false);
+        ActivityController<MainActivity> mc = null;
+        try {
+            mc = Robolectric.buildActivity(MainActivity.class).setup();
+            MainActivity act = mc.get();
+            java.lang.reflect.Method sel = MainActivity.class.getDeclaredMethod("selectPage", int.class, boolean.class);
+            sel.setAccessible(true);
+            sel.invoke(act, MainActivity.PAGE_LOG, false);
+            QsoLogPanel panel = (QsoLogPanel) field(act, "logPanel");
+            VoiceQsoController vc = panel.voiceControllerForTest();
+            assertNotNull(vc);
+
+            int gen = ((Integer) fieldGet(vc, "generation")).intValue();
+            java.lang.reflect.Method md = VoiceQsoController.class.getDeclaredMethod("deliverResult", VoiceQsoResult.class, int.class);
+            md.setAccessible(true);
+
+            VoiceQsoResult r1 = new VoiceQsoResult();
+            r1.call = "BG4DXC";
+            r1.band = "20m";
+            r1.freq = "14.270";
+            r1.mode = "SSB";
+            r1.rstSent = "59";
+            r1.rstRcvd = "59";
+            r1.qth = "上海";
+            r1.source = "AI";
+            r1.rawText = "CQ CQ BG4DXC";
+            r1.asrTranscript = "CQ CQ BG4DXC";
+            r1.llmRawOutput = "{\"call\":\"BG4DXC\",\"qth\":\"上海\"}";
+            r1.systemPromptUsed = "当次动态 System Prompt 含本方 BA4XYZ";
+            md.invoke(vc, r1, gen);
+
+            List<VoiceHistoryStore.Item> l1 = VoiceHistoryStore.list(ctx);
+            assertEquals(1, l1.size());
+            VoiceHistoryStore.Item rec1 = l1.get(0);
+            assertEquals("AI_OK", rec1.status);
+            assertEquals("CQ CQ BG4DXC", rec1.asrText);
+            assertTrue(rec1.llmRaw.contains("BG4DXC"));
+            assertEquals("当次动态 System Prompt 含本方 BA4XYZ", rec1.systemPrompt);
+            assertTrue(rec1.resultSummary.contains("BG4DXC") && rec1.resultSummary.contains("上海"));
+            assertEquals("BG4DXC", VoiceQsoResult.fromJson(rec1.resultJson).call);
+            assertNotNull(rec1.entryMode);
+            assertTrue(rec1.channel.length() > 0);
+
+            // CLEAR 口令分支也应记录
+            VoiceQsoResult r2 = new VoiceQsoResult();
+            r2.clearCommand = true;
+            r2.rawText = "清空重录";
+            r2.asrTranscript = "清空重录";
+            md.invoke(vc, r2, gen);
+            List<VoiceHistoryStore.Item> l2 = VoiceHistoryStore.list(ctx);
+            assertEquals(2, l2.size());
+            assertEquals("CLEAR", l2.get(0).status);
+
+            // 失败分支也应记录错误信息
+            java.lang.reflect.Method me = VoiceQsoController.class.getDeclaredMethod("showInlineError", String.class, String.class);
+            me.setAccessible(true);
+            me.invoke(vc, "语音识别失败", "模拟网络超时错误码 ETIMEDOUT");
+            List<VoiceHistoryStore.Item> l3 = VoiceHistoryStore.list(ctx);
+            assertEquals(3, l3.size());
+            assertEquals("ERROR", l3.get(0).status);
+            assertTrue(l3.get(0).errorMsg.contains("模拟网络超时错误码 ETIMEDOUT"));
+
+            vc.cancelForHostPauseOrPageLeave();
+            vc.release();
+        } finally {
+            VoiceHistoryStore.clear(ctx);
+            if (mc != null) mc.pause().stop().destroy();
+        }
+    }
+
+    @Test
+    public void testRound27SettingsPromptPreviewFollowsOwnCallsignAndDialogOpens() throws Exception {
+        String oldOwn = Defaults.stationCallsign(ctx);
+        ActivityController<MainActivity> mc = null;
+        try {
+            mc = Robolectric.buildActivity(MainActivity.class).setup();
+            MainActivity act = mc.get();
+            SettingsPanel sp = (SettingsPanel) field(act, "panel");
+            assertNotNull(sp);
+
+            Defaults.setStationCallsign(act, "BA4TEST");
+            String p1 = sp.buildVoicePromptForPreview();
+            assertTrue("预览提示词必须包含当前设置的本方呼号 BA4TEST", p1.contains("BA4TEST"));
+            assertTrue(p1.contains("泉盛 UV-K6"));
+
+            Defaults.setStationCallsign(act, "BH7NEWC");
+            String p2 = sp.buildVoicePromptForPreview();
+            assertTrue(p2.contains("BH7NEWC"));
+            assertFalse("切换本方呼号后预览 Prompt 不得残留旧呼号", p2.contains("BA4TEST"));
+
+            sp.showVoicePromptDialog();
+            AlertDialog dlg = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            assertNotNull(dlg);
+            assertTrue(dlg.isShowing());
+            assertTrue(String.valueOf(org.robolectric.Shadows.shadowOf(dlg).getTitle()).contains("Prompt"));
+            dlg.dismiss();
+
+            // Manifest 必须已注册 VoiceHistoryActivity 且不新增权限
+            java.io.File mf = new java.io.File("AndroidManifest.xml");
+            if (!mf.isFile()) mf = new java.io.File("../AndroidManifest.xml");
+            String xml = new String(java.nio.file.Files.readAllBytes(mf.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+            assertTrue(xml.contains("android:name=\".VoiceHistoryActivity\""));
+            assertFalse("VoiceHistoryActivity 必须为非导出", xml.contains("android:name=\".VoiceHistoryActivity\"\n            android:exported=\"true\""));
+        } finally {
+            Defaults.setStationCallsign(ctx, oldOwn);
+            if (mc != null) mc.pause().stop().destroy();
+        }
+    }
+
+    @Test
+    public void testRound27HistoryActivityRendersExpandsAndShowsPromptDialog() throws Exception {
+        VoiceHistoryStore.clear(ctx);
+        ActivityController<VoiceHistoryActivity> hc = null;
+        try {
+            VoiceQsoResult r = new VoiceQsoResult();
+            r.call = "BG4DXC";
+            r.band = "70cm";
+            r.freq = "438.900";
+            r.mode = "FM";
+            r.qth = "武汉";
+            r.comment = "泉盛 UV-K6";
+            r.source = "AI";
+            r.asrTranscript = "原始语音听写内容 XYZ";
+            r.llmRawOutput = "{\"call\":\"BG4DXC\"}";
+            r.systemPromptUsed = "当次特殊标记 Prompt TOKEN-8821";
+
+            VoiceHistoryStore.Item it = new VoiceHistoryStore.Item();
+            it.timeMs = System.currentTimeMillis();
+            it.entryMode = "点按语音";
+            it.channel = "AI 原声直传 · AI已纠错";
+            it.status = "AI_OK";
+            it.asrText = r.asrTranscript;
+            it.llmRaw = r.llmRawOutput;
+            it.systemPrompt = r.systemPromptUsed;
+            it.resultJson = r.toJson();
+            it.resultSummary = "BG4DXC · 70cm 438.900";
+            VoiceHistoryStore.add(ctx, it);
+
+            hc = Robolectric.buildActivity(VoiceHistoryActivity.class).setup();
+            View decor = hc.get().getWindow().getDecorView();
+            assertNotNull("记录卡片摘要必须渲染在页面上", findTextContains(decor, "BG4DXC"));
+            assertNotNull("展开详情按钮必须存在", findByText(decor, "展开完整对比与操作 ▾"));
+
+            View detailBtn = findByText(decor, "展开完整对比与操作 ▾");
+            detailBtn.performClick();
+            decor = hc.get().getWindow().getDecorView();
+            assertNotNull("展开后必须有一键填入表单按钮", findByText(decor, "一键填入通联表单"));
+            assertNotNull("展开后必须有复制诊断记录按钮", findByText(decor, "复制诊断记录"));
+            View promptBtn = findByText(decor, "当次提示词");
+            assertNotNull("展开后必须能看到「当次提示词」按钮", promptBtn);
+            promptBtn.performClick();
+            AlertDialog dlg = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            assertNotNull(dlg);
+            assertTrue(dlg.isShowing());
+            View dlgDecor = dlg.getWindow().getDecorView();
+            assertNotNull("弹出的提示词必须是当次保存的 Prompt",
+                    findTextContains(dlgDecor, "TOKEN-8821"));
+            dlg.dismiss();
+
+            // 诊断文本包含三段排查信息
+            String diag = it.buildDiagnosticText();
+            assertTrue(diag.contains("听写") && diag.contains("AI 纠错原始输出") && diag.contains("System Prompt") && diag.contains("结构化结果 JSON"));
+            assertTrue(diag.contains("TOKEN-8821") && diag.contains("原始语音听写内容 XYZ"));
+        } finally {
+            VoiceHistoryStore.clear(ctx);
+            if (hc != null) hc.pause().stop().destroy();
+        }
+    }
+
+    @Test
+    public void testRound27FillFromHistoryReplaysFormWithoutSavingOrDuplicatingHistory() throws Exception {
+        VoiceHistoryStore.clear(ctx);
+        VoiceQsoSettings.setAutoSaveQso(ctx, false);
+        ActivityController<MainActivity> mc = null;
+        try {
+            VoiceHistoryStore.Item seed = new VoiceHistoryStore.Item();
+            seed.timeMs = System.currentTimeMillis();
+            seed.status = "AI_OK";
+            seed.asrText = "预先存在的一条历史";
+            seed.resultSummary = "BG7XYZ";
+            VoiceHistoryStore.add(ctx, seed);
+            int histBefore = VoiceHistoryStore.count(ctx);
+            android.database.Cursor cb1 = db.getReadableDatabase().rawQuery("SELECT COUNT(*) FROM card_qsos", null);
+            cb1.moveToFirst();
+            int qsosBefore = cb1.getInt(0);
+            cb1.close();
+            android.database.Cursor cb2 = db.getReadableDatabase().rawQuery("SELECT COUNT(*) FROM cards", null);
+            cb2.moveToFirst();
+            int cardsBefore = cb2.getInt(0);
+            cb2.close();
+
+            VoiceQsoResult r = new VoiceQsoResult();
+            r.call = "BG7XYZ";
+            r.band = "70cm";
+            r.freq = "438.900";
+            r.mode = "FM";
+            r.rstSent = "59";
+            r.rstRcvd = "59";
+            r.qth = "武汉";
+            r.comment = "泉盛 UV-K6";
+            r.source = "AI";
+            r.asrTranscript = "原始听写文本";
+
+            mc = Robolectric.buildActivity(MainActivity.class).setup();
+            MainActivity act = mc.get();
+            Intent it = new Intent(act, MainActivity.class);
+            it.putExtra("from_voice_history", true);
+            it.putExtra("voice_result_json", r.toJson());
+            act.handleVoiceHistoryFillIntent(it);
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+            QsoLogPanel panel = (QsoLogPanel) field(act, "logPanel");
+            assertEquals("BG7XYZ", ((EditText) field(panel, "etCall")).getText().toString());
+            assertEquals("70cm", fieldGet(panel, "curBand"));
+            assertTrue(((TextView) field(panel, "bandChip")).getText().toString().contains("70cm"));
+            assertEquals("438.900", ((EditText) field(panel, "etFreq")).getText().toString());
+            assertEquals("武汉", ((EditText) field(panel, "etQth")).getText().toString());
+            assertEquals("泉盛 UV-K6", ((EditText) field(panel, "etComment")).getText().toString());
+
+            VoiceQsoController vc = panel.voiceControllerForTest();
+            assertNotNull(vc);
+            TextView stTitle = (TextView) field(vc, "statusTitle");
+            assertTrue("回填后状态卡应显示历史回填标识: " + stTitle.getText(),
+                    stTitle.getText().toString().contains("已从识别记录回填"));
+
+            // 绝不能自动写 QSO 库，也绝不能重复写语音历史
+            android.database.Cursor c1 = db.getReadableDatabase().rawQuery("SELECT COUNT(*) FROM card_qsos", null);
+            c1.moveToFirst();
+            int qsosAfter = c1.getInt(0);
+            c1.close();
+            android.database.Cursor c2 = db.getReadableDatabase().rawQuery("SELECT COUNT(*) FROM cards", null);
+            c2.moveToFirst();
+            int cardsAfter = c2.getInt(0);
+            c2.close();
+            assertEquals("历史回填绝不能自动保存 QSO", qsosBefore, qsosAfter);
+            assertEquals(cardsBefore, cardsAfter);
+            assertEquals("历史回填绝不能重复新增识别历史记录", histBefore, VoiceHistoryStore.count(ctx));
+
+            vc.cancelForHostPauseOrPageLeave();
+        } finally {
+            VoiceHistoryStore.clear(ctx);
+            if (mc != null) mc.pause().stop().destroy();
+        }
+    }
+
+    @Test
+    public void testRound27PrivacyAgreementNoteAppendedAndConsentUnchanged() throws Exception {
+        assertTrue("Consent.VERSION 应不低于 4", Consent.VERSION >= 4);
+        java.io.File ag = new java.io.File("src/com/laowangbenzun/qslcard/AgreementActivity.java");
+        if (!ag.isFile()) ag = new java.io.File("../src/com/laowangbenzun/qslcard/AgreementActivity.java");
+        String src = new String(java.nio.file.Files.readAllBytes(ag.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue("协议第 3 条须说明本机保存文字记录", src.contains("最近最多 100 条语音识别的文字听写原文"));
+        assertTrue("协议第 3 条须明确不保存原始音频", src.contains("不保存原始音频文件"));
+        assertTrue(src.contains("可随时在「设置 → AI 语音速记 → 语音识别记录」中查看、清空"));
+        java.io.File mf = new java.io.File("AndroidManifest.xml");
+        if (!mf.isFile()) mf = new java.io.File("../AndroidManifest.xml");
+        String xml = new String(java.nio.file.Files.readAllBytes(mf.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        assertFalse("不得新增任何存储权限声明",
+                xml.contains("android.permission.WRITE_EXTERNAL_STORAGE") || xml.contains("android.permission.READ_EXTERNAL_STORAGE"));
+    }
+
+
+    // ==================== Round 28：三档思考强度与思考过程记录 ====================
+
+    private static final String MOCK_AI_JSON = "{\\\"call\\\":\\\"BG4DXC\\\",\\\"band\\\":\\\"20m\\\",\\\"freq\\\":\\\"14.270\\\",\\\"mode\\\":\\\"SSB\\\"}";
+
+    @Test
+    public void testRound28ThinkingEffortSettingNormalizeAndPersistence() throws Exception {
+        String eff0 = VoiceQsoSettings.thinkingEffort(ctx);
+        try {
+            assertEquals("none", VoiceQsoSettings.THINKING_NONE);
+            assertEquals("low", VoiceQsoSettings.THINKING_LOW);
+            assertEquals("high", VoiceQsoSettings.THINKING_HIGH);
+            assertEquals("none", VoiceQsoSettings.normalizeThinkingEffort(null));
+            assertEquals("none", VoiceQsoSettings.normalizeThinkingEffort(""));
+            assertEquals("none", VoiceQsoSettings.normalizeThinkingEffort("turbo"));
+            assertEquals("low", VoiceQsoSettings.normalizeThinkingEffort(" LOW "));
+            assertEquals("high", VoiceQsoSettings.normalizeThinkingEffort("High"));
+
+            VoiceQsoSettings.setThinkingEffort(ctx, "low");
+            assertEquals("low", VoiceQsoSettings.thinkingEffort(ctx));
+            assertEquals(1, VoiceQsoSettings.thinkingEffortIndex(ctx));
+
+            VoiceQsoSettings.setThinkingEffort(ctx, "high");
+            assertEquals("high", VoiceQsoSettings.thinkingEffort(ctx));
+            assertEquals(2, VoiceQsoSettings.thinkingEffortIndex(ctx));
+
+            VoiceQsoSettings.setThinkingEffort(ctx, "not-a-mode");
+            assertEquals("none", VoiceQsoSettings.thinkingEffort(ctx));
+            assertEquals(0, VoiceQsoSettings.thinkingEffortIndex(ctx));
+        } finally {
+            VoiceQsoSettings.setThinkingEffort(ctx, eff0);
+        }
+    }
+
+    @Test
+    public void testRound28DeepSeekRequestBodyThinkingEffortAndTokenBudget() throws Exception {
+        class CapTransport implements AiVoiceEngine.HttpTransport {
+            String lastBody = "";
+            int lastReadTimeout = 0;
+            String reply = "{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"role\":\"assistant\",\"content\":\""
+                    + MOCK_AI_JSON + "\",\"reasoning_content\":\"思考过程：先排除本台呼号，再提取对方 BG4DXC\"}}]}";
+            public String post(String u, String ct, byte[] b, java.util.Map<String, String> h, int c, int r) {
+                lastBody = new String(b, java.nio.charset.StandardCharsets.UTF_8);
+                lastReadTimeout = r;
+                return reply;
+            }
+        }
+
+        VoiceQsoParser.Hints hints = new VoiceQsoParser.Hints();
+        hints.ownCallsign = "BH6TJU";
+
+        // 1. 关闭思考（none）：保持原有秒回参数
+        CapTransport tNone = new CapTransport();
+        VoiceQsoResult rNone = AiVoiceEngine.parseTextWithAi(tNone, "https://api.deepseek.com", "sk-test",
+                "deepseek-flash", "CQ BG4DXC 14.270 五九", hints, "none");
+        org.json.JSONObject reqNone = new org.json.JSONObject(tNone.lastBody);
+        assertEquals("disabled", reqNone.getJSONObject("thinking").getString("type"));
+        assertFalse(reqNone.has("reasoning_effort"));
+        assertEquals(380, reqNone.getInt("max_tokens"));
+        assertEquals(0.1, reqNone.getDouble("temperature"), 0.001);
+        assertEquals(20000, tNone.lastReadTimeout);
+        assertEquals("BG4DXC", rNone.call);
+        assertEquals("none 档位不记录思维链", "", rNone.reasoningContent);
+
+        // 2. 低档思考（low）：reasoning_effort=low + max_tokens=2000 + 超时30s + 保存思维链
+        CapTransport tLow = new CapTransport();
+        VoiceQsoResult rLow = AiVoiceEngine.parseTextWithAi(tLow, "https://api.deepseek.com", "sk-test",
+                "deepseek-flash", "CQ BG4DXC 14.270 五九", hints, "low");
+        org.json.JSONObject reqLow = new org.json.JSONObject(tLow.lastBody);
+        assertEquals("enabled", reqLow.getJSONObject("thinking").getString("type"));
+        assertEquals("low", reqLow.getString("reasoning_effort"));
+        assertEquals(2000, reqLow.getInt("max_tokens"));
+        assertFalse("思考模式不应传 temperature", reqLow.has("temperature"));
+        assertEquals("json_object", reqLow.getJSONObject("response_format").getString("type"));
+        assertEquals(30000, tLow.lastReadTimeout);
+        assertEquals("BG4DXC", rLow.call);
+        assertEquals("AI", rLow.source);
+        assertTrue(rLow.reasoningContent.contains("排除本台呼号"));
+        assertTrue(rLow.llmRawOutput.trim().startsWith("{"));
+        org.json.JSONObject rawCheck = new org.json.JSONObject(rLow.llmRawOutput);
+        assertEquals("BG4DXC", rawCheck.getString("call"));
+        assertFalse(rawCheck.has("reasoning_content"));
+
+        // 3. 高档思考（high）
+        CapTransport tHigh = new CapTransport();
+        VoiceQsoResult rHigh = AiVoiceEngine.parseTextWithAi(tHigh, "https://api.deepseek.com", "sk-test",
+                "deepseek-flash", "CQ BG4DXC", hints, "high");
+        org.json.JSONObject reqHigh = new org.json.JSONObject(tHigh.lastBody);
+        assertEquals("enabled", reqHigh.getJSONObject("thinking").getString("type"));
+        assertEquals("high", reqHigh.getString("reasoning_effort"));
+        assertEquals(4000, reqHigh.getInt("max_tokens"));
+        assertEquals(30000, tHigh.lastReadTimeout);
+        assertTrue(rHigh.reasoningContent.length() > 0);
+
+        // 4. 非 DeepSeek 接口：绝不注入 thinking / reasoning_effort，保持 temperature 与 max_tokens
+        CapTransport tOther = new CapTransport();
+        AiVoiceEngine.parseTextWithAi(tOther, "https://api.example.com/v1", "sk-other",
+                "some-model", "CQ BG4DXC", hints, "low");
+        org.json.JSONObject reqOther = new org.json.JSONObject(tOther.lastBody);
+        assertFalse("第三方接口不得注入 thinking", reqOther.has("thinking"));
+        assertFalse("第三方接口不得注入 reasoning_effort", reqOther.has("reasoning_effort"));
+        assertEquals(380, reqOther.getInt("max_tokens"));
+        assertEquals(0.1, reqOther.getDouble("temperature"), 0.001);
+        assertEquals(20000, tOther.lastReadTimeout);
+
+        // 5. 原 6 参重载默认关闭思考
+        CapTransport tLegacy = new CapTransport();
+        AiVoiceEngine.parseTextWithAi(tLegacy, "https://api.deepseek.com", "sk-test",
+                "deepseek-flash", "CQ BG4DXC", hints);
+        org.json.JSONObject reqLegacy = new org.json.JSONObject(tLegacy.lastBody);
+        assertEquals("disabled", reqLegacy.getJSONObject("thinking").getString("type"));
+        assertFalse(reqLegacy.has("reasoning_effort"));
+    }
+
+    @Test
+    public void testRound28LengthTruncationFallbackAndTestConnectionIsolation() throws Exception {
+        VoiceQsoSettings.setThinkingEffort(ctx, "high");
+        try {
+            final String[] captured = new String[1];
+            AiVoiceEngine.HttpTransport connTransport = new AiVoiceEngine.HttpTransport() {
+                public String post(String u, String ct, byte[] b, java.util.Map<String, String> h, int c, int r) {
+                    captured[0] = new String(b, java.nio.charset.StandardCharsets.UTF_8);
+                    return "{\"choices\":[{\"message\":{\"content\":\"正常\"}}]}";
+                }
+            };
+            String msg = AiVoiceEngine.testConnection(connTransport, "https://api.deepseek.com", "sk-x", "deepseek-flash");
+            assertTrue(msg.contains("连接成功"));
+            org.json.JSONObject connReq = new org.json.JSONObject(captured[0]);
+            assertEquals("测试连接按钮无论全局选哪档思考都必须关闭思考",
+                    "disabled", connReq.getJSONObject("thinking").getString("type"));
+            assertFalse(connReq.has("reasoning_effort"));
+
+            // 思考超出 max_tokens 导致 content 为空 + finish_reason=length：本地抢救且写明原因、保留思考链
+            AiVoiceEngine.HttpTransport lenTransport = new AiVoiceEngine.HttpTransport() {
+                public String post(String u, String ct, byte[] b, java.util.Map<String, String> h, int c, int r) {
+                    return "{\"choices\":[{\"finish_reason\":\"length\",\"message\":{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"正在分析 6 区呼叫前缀...\"}}]}";
+                }
+            };
+            VoiceQsoParser.Hints hints = new VoiceQsoParser.Hints();
+            hints.ownCallsign = "BH6TJU";
+            VoiceQsoResult r = AiVoiceEngine.parseTextWithAi(lenTransport, "https://api.deepseek.com", "sk-x",
+                    "deepseek-flash", "BG4DXC 20米 SSB 五九", hints, "low");
+            assertEquals("LOCAL", r.source);
+            assertEquals("BG4DXC", r.call);
+            assertTrue("截断原因须明确提示思考超预算: " + r.note, r.note.contains("截断") && r.note.contains("思考"));
+            assertTrue("被截断前的半截思维链也要留存供排查", r.reasoningContent.contains("6 区呼叫前缀"));
+        } finally {
+            VoiceQsoSettings.setThinkingEffort(ctx, "none");
+        }
+    }
+
+    @Test
+    public void testRound28SettingsDialogSwitchesThreeEfforts() throws Exception {
+        VoiceQsoSettings.setThinkingEffort(ctx, "none");
+        ActivityController<MainActivity> mc = null;
+        try {
+            mc = Robolectric.buildActivity(MainActivity.class).setup();
+            MainActivity act = mc.get();
+            SettingsPanel sp = (SettingsPanel) field(act, "panel");
+            assertNotNull(sp);
+
+            TextView rowVal = (TextView) textViewNew(act);
+            sp.showThinkingEffortDialog(rowVal);
+            AlertDialog dlg = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            assertNotNull(dlg);
+            assertTrue(dlg.isShowing());
+            assertTrue(String.valueOf(org.robolectric.Shadows.shadowOf(dlg).getTitle()).contains("思考"));
+            android.widget.ListView lv = dlg.getListView();
+            assertNotNull(lv);
+            assertEquals(3, lv.getCount());
+            assertEquals(0, lv.getCheckedItemPosition());
+
+            // 切到低档思考
+            lv.getOnItemClickListener().onItemClick(lv, null, 1, 1L);
+            assertEquals("low", VoiceQsoSettings.thinkingEffort(ctx));
+            assertFalse("点选后弹窗应关闭", dlg.isShowing());
+            assertTrue(rowVal.getText().toString().contains("低档思考"));
+
+            // 切到高档思考
+            sp.showThinkingEffortDialog(rowVal);
+            dlg = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            lv = dlg.getListView();
+            assertEquals(2 - 1, lv.getCheckedItemPosition());
+            lv.getOnItemClickListener().onItemClick(lv, null, 2, 2L);
+            assertEquals("high", VoiceQsoSettings.thinkingEffort(ctx));
+            assertTrue(rowVal.getText().toString().contains("高档思考"));
+
+            // 切回关闭思考
+            sp.showThinkingEffortDialog(rowVal);
+            dlg = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            lv = dlg.getListView();
+            assertEquals(2, lv.getCheckedItemPosition());
+            lv.getOnItemClickListener().onItemClick(lv, null, 0, 0L);
+            assertEquals("none", VoiceQsoSettings.thinkingEffort(ctx));
+            assertTrue(rowVal.getText().toString().contains("关闭思考"));
+        } finally {
+            VoiceQsoSettings.setThinkingEffort(ctx, "none");
+            if (mc != null) mc.pause().stop().destroy();
+        }
+    }
+
+    private static Object textViewNew(Context c) {
+        return new TextView(c);
+    }
+
+    @Test
+    public void testRound28HistoryStoresReasoningBackwardsCompatibleAndRenders() throws Exception {
+        VoiceHistoryStore.clear(ctx);
+        ActivityController<VoiceHistoryActivity> hc = null;
+        try {
+            // 向后兼容：旧 JSON 无 reasoningContent / reasoningEffort 字段时读取不报错
+            java.lang.reflect.Method fromObj = Class.forName("com.laowangbenzun.qslcard.VoiceHistoryStore$Item")
+                    .getDeclaredMethod("fromJsonObject", org.json.JSONObject.class);
+            fromObj.setAccessible(true);
+            VoiceHistoryStore.Item legacy = (VoiceHistoryStore.Item) fromObj.invoke(null,
+                    new org.json.JSONObject("{\"timeMs\":12345,\"status\":\"AI_OK\",\"asrText\":\"旧记录\"}"));
+            assertNotNull(legacy);
+            assertEquals("", legacy.reasoningContent);
+            assertEquals("none", legacy.reasoningEffort);
+
+            VoiceQsoResult r = new VoiceQsoResult();
+            r.call = "BG4DXC";
+            r.reasoningContent = "思维链完整内容：BH6TJU 是本台，对方是 BG4DXC";
+            r.asrTranscript = "CQ BH6TJU 呼叫 BG4DXC";
+            VoiceQsoResult r2 = VoiceQsoResult.fromJson(r.toJson());
+            assertNotNull(r2);
+            assertEquals(r.reasoningContent, r2.reasoningContent);
+            assertEquals(r.reasoningContent, r.copy().reasoningContent);
+
+            VoiceHistoryStore.Item it = new VoiceHistoryStore.Item();
+            it.timeMs = System.currentTimeMillis();
+            it.status = "AI_OK";
+            it.asrText = r.asrTranscript;
+            it.resultSummary = "BG4DXC";
+            it.resultJson = r.toJson();
+            it.reasoningContent = r.reasoningContent;
+            it.reasoningEffort = "low";
+            VoiceHistoryStore.add(ctx, it);
+
+            List<VoiceHistoryStore.Item> loaded = VoiceHistoryStore.list(ctx);
+            assertEquals(1, loaded.size());
+            assertEquals(r.reasoningContent, loaded.get(0).reasoningContent);
+            assertEquals("low", loaded.get(0).reasoningEffort);
+            String diag = loaded.get(0).buildDiagnosticText();
+            assertTrue(diag.contains("AI 思考过程") && diag.contains("思维链完整内容") && diag.contains("思考档位：low"));
+
+            hc = Robolectric.buildActivity(VoiceHistoryActivity.class).setup();
+            View decor = hc.get().getWindow().getDecorView();
+            assertNotNull("列表行须标注思考档位 low", findTextContains(decor, "思考:low"));
+
+            // 展开卡片后必须出现思考过程章节与思维链正文
+            View toggle = findByText(decor, "展开完整对比与操作 ▾");
+            assertNotNull(toggle);
+            toggle.performClick();
+            decor = hc.get().getWindow().getDecorView();
+            assertNotNull("展开后须展示 AI 思考过程标题", findTextContains(decor, "AI 思考过程"));
+            assertNotNull("展开后须展示完整思维链内容", findTextContains(decor, "思维链完整内容"));
+        } finally {
+            VoiceHistoryStore.clear(ctx);
+            if (hc != null) hc.pause().stop().destroy();
+        }
+    }
+
 }

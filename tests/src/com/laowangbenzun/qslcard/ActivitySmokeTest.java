@@ -283,11 +283,14 @@ public class ActivitySmokeTest {
     public void testAboutActivityShowsTestBuildChangelog() throws Exception {
         ActivityController<AboutActivity> c = Robolectric.buildActivity(AboutActivity.class).setup();
         View root = c.get().getWindow().getDecorView();
-        assertEquals("正式版第一条日志版本号必须为 2.0", "2.0", Changelog.ALL[0].version);
-        assertNotNull("关于页更新日志第一条必须能看到 2.0 正式版说明",
+        assertTrue("关于页第一条日志标题不能为空",
+                Changelog.ALL[0].version != null && !Changelog.ALL[0].version.isEmpty());
+        assertNotNull("关于页更新日志第一条必须可见（支持测试版日志置顶展示）",
                 findByText(root, Changelog.ALL[0].version));
+        assertNotNull("已发布的 2.0 正式版日志仍需保留在下方",
+                findByText(root, "2.0"));
         assertNotNull("历史正式版 1.0.1 日志仍需保留", findByText(root, "1.0.1"));
-        assertNotNull("关于页必须有 2.0 新特性一览入口按钮", findByText(root, "2.0 新特性一览"));
+        assertNotNull("关于页必须有 2.0 新特性一览入口按钮", findByText(root, "2.3 新特性一览"));
         assertNotNull("关于页底部灰色构建字已更新",
                 findByText(root, "使用 DeepSeek V4.1 Flash / Kimi K3.2 Flash 构建"));
         c.pause().stop().destroy();

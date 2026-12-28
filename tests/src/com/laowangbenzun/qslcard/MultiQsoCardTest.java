@@ -134,7 +134,7 @@ public class MultiQsoCardTest {
         f.set(null, null);
 
         db = QslDb.get(ctx);
-        assertEquals(9, db.getWritableDatabase().getVersion());
+        assertEquals(11, db.getWritableDatabase().getVersion());
         QslCard back = db.get(cid);
         assertNotNull(back);
         assertEquals("BH4V8", back.callsign);

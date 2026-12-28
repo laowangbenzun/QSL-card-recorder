@@ -339,4 +339,170 @@ public class AdifIOTest {
         assertEquals(1, db.count("", 0, null, null, null, -1));
         assertEquals("导来卡绝不能自动连锁生成去卡", 0, db.count("", 1, null, null, null, -1));
     }
+
+    private QslCard makeOutCard(String call, String band, String mode, String ymd, String timeOn,
+                                boolean sent, boolean done, long sentAt) {
+        QslCard c = new QslCard();
+        c.callsign = call;
+        c.type = 1;
+        c.band = band;
+        c.mode = mode;
+        c.date = Adif.parseQsoDate(ymd);
+        c.timeOn = timeOn;
+        c.sent = sent;
+        c.done = done;
+        c.sentAt = sentAt;
+        c.notes = "keep-me";
+        c.frontPath = "photo_front_" + call + ".jpg";
+        return c;
+    }
+
+    @Test
+    public void testRound19ReconcileOnlyUpdatesPendingOutgoingNeverCreatesOrOverwrites() throws Exception {
+        long baseSent = System.currentTimeMillis() - 20L * 86400000L;
+        long idA = db.insert(makeOutCard("BA1AA", "20m", "SSB", "20261201", "0830", true, false, baseSent));
+        long idB = db.insert(makeOutCard("BG2BB", "20m", "FT8", "20261202", "0900", true, true, baseSent));
+        QslCard inc = new QslCard();
+        inc.callsign = "BD3CC"; inc.type = 0; inc.band = "20m"; inc.mode = "SSB";
+        inc.date = Adif.parseQsoDate("20261201");
+        long idC = db.insert(inc);
+        long idD = db.insert(makeOutCard("BA1AA", "20m", "SSB", "20261201", "1500", true, false, baseSent));
+
+        String adi = "ADIF test\n<ADIF_VER:5>3.1.4\n<EOH>\n"
+                + "<CALL:5>BA1AA<QSO_DATE:8>20261201<TIME_ON:4>0845<BAND:3>20m<MODE:3>SSB<QSL_RCVD:1>Y<EOR>\n"
+                + "<CALL:5>BG2BB<QSO_DATE:8>20261202<TIME_ON:4>0910<BAND:3>20m<MODE:3>FT8<QSL_RCVD:1>Y<EOR>\n"
+                + "<CALL:5>BD3CC<QSO_DATE:8>20261201<TIME_ON:4>0845<BAND:3>20m<MODE:3>SSB<QSL_RCVD:1>Y<EOR>\n"
+                + "<CALL:5>BZ9ZZ<QSO_DATE:8>20261201<TIME_ON:4>0845<BAND:3>20m<MODE:3>SSB<QSL_RCVD:1>Y<EOR>\n";
+
+        Adif.ParseResult pr = Adif.parse(new ByteArrayInputStream(adi.getBytes(Charset.forName("UTF-8"))));
+        assertEquals(4, pr.records.size());
+
+        AdifIO.ReconcileSummary sum = AdifIO.reconcileConfirmedOutgoing(ctx, db, pr.records);
+        assertEquals(1, sum.matchedUpdated);
+        assertEquals(1, sum.alreadyDone);
+        assertEquals(2, sum.unmatched); // BD3CC 只有来卡（不匹配去卡）、BZ9ZZ 本机无去卡
+        assertEquals(4, sum.confirmedRecords);
+
+        // 卡片总数绝不变（不新建卡）
+        assertEquals(4, db.all().size());
+        QslCard a = db.get(idA);
+        assertTrue(a.done && a.sent);
+        assertEquals(baseSent, a.sentAt); // 原寄出时间保留
+        assertEquals("keep-me", a.notes);
+        assertEquals("photo_front_BA1AA.jpg", a.frontPath);
+
+        assertTrue(db.get(idB).done);
+        assertFalse("同呼号同日但时间差超30分钟的去卡绝不被误标", db.get(idD).done);
+        assertFalse("来卡绝不参与去卡对账", db.get(idC).done);
+
+        // 幂等性：同一个文件再次对账，不会重复改状态或产生新增回卡
+        AdifIO.ReconcileSummary again = AdifIO.reconcileConfirmedOutgoing(ctx, db, pr.records);
+        assertEquals(0, again.matchedUpdated);
+        assertEquals(2, again.alreadyDone); // BA1AA(0845) 与 BG2BB(0910) 均已回卡落入 alreadyDone
+        assertEquals(4, db.all().size());
+    }
+
+    @Test
+    public void testRound19ReconcileMatchesMultiQsoExtraAndRejectsUnconfirmed() {
+        long id = db.insert(makeOutCard("BA4DD", "20m", "SSB", "20261203", "0900", true, false,
+                System.currentTimeMillis() - 15L * 86400000L));
+        QsoItem q = new QsoItem();
+        q.cardId = id;
+        q.band = "40m";
+        q.mode = "CW";
+        q.date = Adif.parseQsoDate("20261205");
+        q.timeOn = "1200";
+        db.replaceExtraQsos(id, java.util.Arrays.asList(q));
+
+        java.util.List<java.util.Map<String, String>> notYet = new java.util.ArrayList<java.util.Map<String, String>>();
+        java.util.Map<String, String> r1 = new java.util.HashMap<String, String>();
+        r1.put("CALL", "BA4DD"); r1.put("QSO_DATE", "20261203"); r1.put("TIME_ON", "0905");
+        r1.put("BAND", "20m"); r1.put("QSL_RCVD", "N");
+        notYet.add(r1);
+        AdifIO.ReconcileSummary s1 = AdifIO.reconcileConfirmedOutgoing(ctx, db, notYet);
+        assertEquals(0, s1.confirmedRecords);
+        assertEquals(0, s1.matchedUpdated);
+        assertFalse("QSL_RCVD=N 未确认记录绝不能把去卡标为已回卡", db.get(id).done);
+
+        // 确认记录来自合卡内的附加 40m QSO，而不是主卡 20m QSO：也应回填主去卡
+        java.util.List<java.util.Map<String, String>> exRec = new java.util.ArrayList<java.util.Map<String, String>>();
+        java.util.Map<String, String> r2 = new java.util.HashMap<String, String>();
+        r2.put("CALL", "BA4DD"); r2.put("QSO_DATE", "20261205"); r2.put("TIME_ON", "1210");
+        r2.put("BAND", "40m"); r2.put("QSL_RCVD", "Y");
+        exRec.add(r2);
+        AdifIO.ReconcileSummary s2 = AdifIO.reconcileConfirmedOutgoing(ctx, db, exRec);
+        assertEquals(1, s2.matchedUpdated);
+        assertTrue("合卡附加 QSO 获得确认后也应回填主卡回卡状态", db.get(id).done);
+        assertTrue(s2.toReportText().contains("成功回填回卡：1 张去卡"));
+    }
+
+    @Test
+    public void testRound19ReconcileSafetyBackupIndependentFile() {
+        db.insert(makeOutCard("BA8OK", "15m", "SSB", "20261210", "1000", true, false,
+                System.currentTimeMillis() - 50L * 86400000L));
+        String r = Backup.createReconcileSafetyBackup(ctx, db);
+        assertNotNull(r);
+        assertTrue(r, r.startsWith("ok:"));
+        assertTrue(Backup.hasReconcileSafetyBackup(ctx));
+        assertTrue(Backup.getReconcileSafetyFile(ctx).length() > 0);
+        assertNotEquals(Backup.getReconcileSafetyFile(ctx).getAbsolutePath(),
+                Backup.getSafetyBackupFile(ctx).getAbsolutePath());
+    }
+
+
+@Test
+    public void testExportQsoLogNeutralAdifAndQslFlags() throws Exception {
+        long today = QsoTime.currentUtcDayLocalEpoch();
+        java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US);
+        sdf.setLenient(false);
+        String expectDay = sdf.format(new java.util.Date(today));
+
+        QsoRecord q1 = new QsoRecord();
+        q1.callsign = "BH6TJU"; q1.band = "20m"; q1.mode = "FT8"; q1.freq = "14.074";
+        q1.date = today; q1.timeOn = "08:30"; q1.rstSent = "-05"; q1.rstRcvd = "-10";
+        q1.grid = "OM99"; q1.lotwRcvd = true; q1.name = "Wang"; q1.comment = "LoTW confirmed";
+
+        QsoRecord q2 = new QsoRecord();
+        q2.callsign = "BA1CAR"; q2.band = "40m"; q2.mode = "SSB"; q2.freq = "7.050";
+        q2.date = today; q2.timeOn = "09:00";
+        q2.outCardDone = true; // 纸质去卡已收到回卡
+        q2.outCardSent = true;
+
+        QsoRecord q3 = new QsoRecord();
+        q3.callsign = "BG9SND"; q3.band = "15m"; q3.mode = "CW"; q3.freq = "21.050";
+        q3.date = today; q3.timeOn = "10:00";
+        q3.outCardSent = true;
+
+        QsoRecord bad = new QsoRecord();
+        bad.callsign = "   "; // 空呼号应跳过
+
+        java.util.List<QsoRecord> list = new java.util.ArrayList<QsoRecord>();
+        list.add(q1); list.add(q2); list.add(q3); list.add(bad);
+
+        File out = new File(ctx.getCacheDir(), "qso_log_neutral.adi");
+        AdifIO.ExportSummary sum = AdifIO.exportQsosTo(ctx, Uri.fromFile(out), list);
+        assertTrue(sum.fromQsoLog);
+        assertEquals(3, sum.exportedCount);
+        assertEquals(1, sum.skippedInvalidCount);
+        assertTrue(AdifIO.suggestQsoLogFileName().endsWith(".adi"));
+        assertTrue(sum.toReportText().contains("LoTW"));
+
+        String content = new String(java.nio.file.Files.readAllBytes(out.toPath()), Charset.forName("UTF-8"));
+        assertTrue("中立日志 ADIF 不得包含卡片私有方向标签", !content.contains("APP_QSLCR_CARDTYPE"));
+        String[] callList = {"BH6TJU", "BA1CAR", "BG9SND"};
+        for (String c : callList) assertTrue(content.contains("<CALL:" + c.length() + ">" + c));
+        assertTrue(content.contains("<QSO_DATE:8>" + expectDay));
+        assertTrue(content.contains("<QSL_RCVD:1>Y"));
+        assertTrue(content.contains("<QSL_RCVD_VIA:4>LOTW"));
+        assertTrue(content.contains("<QSL_RCVD_VIA:4>CARD"));
+        assertTrue(content.contains("<QSL_SENT:1>Y"));
+        assertTrue(content.contains("<NAME:4>Wang"));
+        assertTrue(content.contains("<COMMENT:14>LoTW confirmed"));
+        assertTrue(content.contains("<EOR>"));
+
+        // 导出的中立日志 ADIF 应能被自家 ADIF 解析器正常读取
+        AdifIO.ImportPreview pv = AdifIO.previewFrom(ctx, Uri.fromFile(out));
+        assertNull(pv.error);
+        assertEquals(3, pv.records.size());
+    }
 }

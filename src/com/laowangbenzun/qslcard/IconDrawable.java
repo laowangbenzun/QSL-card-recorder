@@ -18,6 +18,7 @@ public class IconDrawable extends Drawable {
     public static final int CLOSE = 5;
     public static final int CHEVRON_DOWN = 6;
     public static final int INFO = 7;
+    public static final int STATS = 8;
 
     private final int kind;
     private int color;
@@ -149,6 +150,17 @@ public class IconDrawable extends Drawable {
                 paint.setStyle(Paint.Style.FILL);
                 canvas.drawCircle(12f, 7.8f, 1.4f, paint);
                 paint.setStyle(Paint.Style.STROKE);
+                break;
+            case STATS:
+                paint.setStrokeWidth(2.7f);
+                path.reset();
+                path.moveTo(5.8f, 13.6f);
+                path.lineTo(5.8f, 19.0f);
+                path.moveTo(12f, 5.6f);
+                path.lineTo(12f, 19.0f);
+                path.moveTo(18.2f, 9.8f);
+                path.lineTo(18.2f, 19.0f);
+                canvas.drawPath(path, paint);
                 break;
             default:
                 break;

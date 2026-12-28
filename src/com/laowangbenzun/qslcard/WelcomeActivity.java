@@ -89,7 +89,7 @@ public class WelcomeActivity extends BasePage {
         sv.addView(content, new ScrollView.LayoutParams(-1, -2));
         rootFrame.addView(sv, new FrameLayout.LayoutParams(-1, -1));
 
-        // Hero 区：定制「QSL 卡片叠层 + 2.0」徽章插画
+        // Hero 区：定制「QSL 卡片叠层 + 2.3」徽章插画
         HeroEmblemView heroEmblem = new HeroEmblemView(this, p);
         LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(dp(148), dp(148));
         elp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -97,7 +97,7 @@ public class WelcomeActivity extends BasePage {
         content.addView(heroEmblem, elp);
         animateHeroEmblem(heroEmblem);
 
-        TextView pill = text("2.0 正式版", 12f, p.accent);
+        TextView pill = text("2.3 正式版", 12f, p.accent);
         pill.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         pill.setLetterSpacing(0.08f);
         pill.setGravity(Gravity.CENTER);
@@ -108,7 +108,7 @@ public class WelcomeActivity extends BasePage {
         plp.topMargin = dp(4);
         content.addView(pill, plp);
 
-        TextView title = text("欢迎来到 2.0", 33f, p.text);
+        TextView title = text("欢迎来到 2.3", 33f, p.text);
         title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         title.setLetterSpacing(0.02f);
         title.setGravity(Gravity.CENTER);
@@ -196,7 +196,7 @@ public class WelcomeActivity extends BasePage {
         FrameLayout.LayoutParams scLp = new FrameLayout.LayoutParams(-1, dp(118), Gravity.BOTTOM);
         rootFrame.addView(scrim, scLp);
 
-        TextView cta = Ui.primaryButton(this, p, "开启 2.0 新体验");
+        TextView cta = Ui.primaryButton(this, p, "开启 2.3 新体验");
         cta.setTextSize(16.5f);
         cta.setLetterSpacing(0.06f);
         cta.setPadding(dp(20), dp(12), dp(20), dp(12));
@@ -242,39 +242,39 @@ public class WelcomeActivity extends BasePage {
     private FeatureSpec[] buildFeatures() {
         return new FeatureSpec[]{
                 new FeatureSpec(KIND_SIGNAL, 0xFF2B7FFF, 0xFF23B9F2,
-                        "核心进化", tagColor(0xFF1E6FF2, 0xFF7DB8FF), p.accentSoft,
-                        "通联核心字段全面升级",
-                        "支持 UTC 精确时间、收发 RST 信号报告、双方网格与 QTH、本方呼号、子模式与功率。输入频率自动联动波段，同呼号不同通联各自独立珍藏。",
-                        new String[]{"UTC", "RST", "网格联动"}),
+                        "AI 语音速记", tagColor(0xFF1E6FF2, 0xFF7DB8FF), p.accentSoft,
+                        "AI 语音速记与 PTT 原声",
+                        "按住说话或长按音量下键原声录音，DeepSeek 双引擎配合随本方呼号动态更新的提示词，一句话填入呼号、信号报告、频率与电台参数；内置本台近形呼号与设备谐音纠错。",
+                        new String[]{"按住说话", "音量键 PTT", "动态提示词"}),
                 new FeatureSpec(KIND_STACK, 0xFF6D5DF6, 0xFFA855F7,
-                        "全新玩法", tagColor(0xFF7C3AED, 0xFFB794F6), 0x1F7C3AED,
-                        "多 QSO 合卡新玩法",
-                        "一张实体卡片也能确认多条通联！支持追加通联明细、多选同呼号卡片合并为合卡，并在详情与大图页完整查看每一组频率与时间。",
-                        null),
+                        "通联日志", tagColor(0xFF7C3AED, 0xFFB794F6), 0x1F7C3AED,
+                        "通联日志与呼号键盘",
+                        "底部新增「通联」独立页签，QSO 日志独立入库并与卡片双向流转；呼号输入配备历史联想内嵌键盘，设备、天线与功率贯穿录入、备份与 ADIF 导出。",
+                        new String[]{"通联 Tab", "内嵌键盘", "设备/天线"}),
                 new FeatureSpec(KIND_ADIF, 0xFF0EA5E9, 0xFF2DD4BF,
-                        "日志互通", tagColor(0xFF0284C7, 0xFF67E8F9), 0x1A0EA5E9,
-                        "ADIF 标准日志互通",
-                        "轻松与电脑日志软件交换通联记录。导出标准 ADIF 文件时自动展开合卡明细；导入按通联智能查重、只补空字段，不覆盖已有照片与记录。",
-                        new String[]{"ADIF 3.1", "Log4OM", "HRD"}),
+                        "统计与对账", tagColor(0xFF0284C7, 0xFF67E8F9), 0x1A0EA5E9,
+                        "通联统计与离线对账",
+                        "柔光玻璃统计看板一屏掌握通联趋势、波段、模式与前缀分布；支持导入 LoTW / eQSL 的 ADIF 离线对账，按同一次通联口径批量回填去卡回卡状态并自动留存安全快照。",
+                        new String[]{"通联看板", "LoTW / eQSL", "安全快照"}),
                 new FeatureSpec(KIND_PRISM, 0xFF4F8CFF, 0xFFB56CFF,
-                        "视觉焕新", tagColor(0xFF6366F1, 0xFFA5B4FC), 0x1A6366F1,
-                        "柔光玻璃 3.0 与灵动回弹",
-                        "全新漫射玻璃通透轻盈，悬浮 Dock 与弹窗拥有真实毛玻璃模糊，透出背后的柔光色晕。极光背景随指尖流动，按压与切换带着饱满的液态回弹。",
+                        "灵动体验", tagColor(0xFF6366F1, 0xFFA5B4FC), 0x1A6366F1,
+                        "一言签名与界面焕新",
+                        "主界面新增「一言」签名胶囊，每次启动仅获取一次文艺短句，点按本地轮换、长按查看原句与出处；第 4 枚导航图标微动画与通联页动效全面补齐。",
                         null),
                 new FeatureSpec(KIND_THEME, p.dark ? 0xFF64748B : 0xFF475569, p.dark ? 0xFF334155 : 0xFF1E293B,
-                        "自由外观", tagColor(0xFF475569, 0xFFCBD5E1), 0x1A64748B,
-                        "浅色深色随心切换",
-                        "设置页新增外观开关，支持跟随系统、浅色或深色。整站玻璃、极光、文字与图标都做了专属对比度调校，白天夜晚都耐看。",
+                        "顺手交互", tagColor(0xFF475569, 0xFFCBD5E1), 0x1A64748B,
+                        "交互细节精准打磨",
+                        "多选状态下按返回键优先退出多选，不再误退应用；启动页面与默认值设置统一，新建卡片与通联录入共享默认波段、模式、功率与设备，工作台按你习惯定制。",
                         null),
                 new FeatureSpec(KIND_SWIPE, 0xFFFF9A3E, 0xFFFB7185,
-                        "顺手交互", tagColor(0xFFEA580C, 0xFFFDBA74), 0x1AF97316,
-                        "横滑切换与大图详情",
-                        "主页「来卡 / 去卡 / 设置」支持左右横滑切换，跟手与回弹更顺滑；大图右上角可展开详细数据；输入法收起不再卡在搜索状态。",
-                        new String[]{"左右横滑", "大图详情"}),
+                        "大图升级", tagColor(0xFFEA580C, 0xFFFDBA74), 0x1AF97316,
+                        "图片目录与一键存相册",
+                        "全屏大图详情新增图片目录完整路径显示（长按可复制），右上角与详情弹窗内均可一键「保存到相册」，原图无损存入系统相册 QSL卡片 目录，全程零存储权限。",
+                        new String[]{"图片目录", "保存到相册", "零存储权限"}),
                 new FeatureSpec(KIND_SHIELD, 0xFF10B981, 0xFF34D399,
                         "安心守护", tagColor(0xFF059669, 0xFF6EE7B7), 0x1A10B981,
-                        "数据安全与贴心守护",
-                        "保存成功即时弹出「保存成功」提示；照片未导入完成时自动挂起续存防丢图；切换深色或旋转屏幕草稿不丢；隐私政策精简优化。",
+                        "最小权限与透明协议",
+                        "系统权限严格只有网络与麦克风两项：麦克风仅在主动录音时使用，原始音频绝不落盘；一言签名与联网语音均可自主掌控，提示词与语音历史透明可查。",
                         null)
         };
     }
@@ -605,7 +605,7 @@ public class WelcomeActivity extends BasePage {
             p.setTextSize(52f);
             p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
             p.setColor(0xFFFFFFFF);
-            canvas.drawText("2.0", 0f, 19f, p);
+            canvas.drawText("2.3", 0f, 19f, p);
 
             // 底部摩斯电码 “73”（--... ...--）彩蛋
             drawMorse73(canvas);

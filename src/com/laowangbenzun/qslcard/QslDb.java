@@ -21,7 +21,7 @@ public class QslDb extends SQLiteOpenHelper {
     }
 
     private QslDb(Context c) {
-        super(c, "qsl.db", null, 9);
+        super(c, "qsl.db", null, 11);
         appCtx = c.getApplicationContext();
     }
 
@@ -53,10 +53,11 @@ public class QslDb extends SQLiteOpenHelper {
                 "my_callsign TEXT NOT NULL DEFAULT '', " +
                 "my_grid TEXT NOT NULL DEFAULT '', " +
                 "submode TEXT NOT NULL DEFAULT '', " +
-                "power TEXT NOT NULL DEFAULT '')");
+                "power TEXT NOT NULL DEFAULT '', rig TEXT NOT NULL DEFAULT '', antenna TEXT NOT NULL DEFAULT '')");
         db.execSQL("CREATE INDEX idx_callsign ON cards(callsign)");
         db.execSQL("CREATE INDEX idx_date ON cards(date)");
         createExtraQsoTable(db);
+        createQsoLogTable(db);
     }
 
     @Override
@@ -97,6 +98,396 @@ public class QslDb extends SQLiteOpenHelper {
         if (oldVersion < 9) {
             createExtraQsoTable(db);
         }
+        if (oldVersion < 10) {
+            createQsoLogTable(db);
+        }
+        if (oldVersion < 11) {
+            // v10 -> v11：通联新增设备名称、天线名称（功率 power 列同步补齐防旧版异常缺列）
+            String[] tables = {"cards", "qsos", "card_qsos"};
+            for (int i = 0; i < tables.length; i++) {
+                addTextColumnToTableIfMissing(db, tables[i], "rig");
+                addTextColumnToTableIfMissing(db, tables[i], "antenna");
+            }
+            addTextColumnToTableIfMissing(db, "cards", "power");
+            addTextColumnToTableIfMissing(db, "qsos", "power");
+            addTextColumnToTableIfMissing(db, "card_qsos", "power");
+        }
+    }
+
+    // ===================== QSO 通联日志（独立主数据表 qsos） =====================
+
+    private static final String QSO_SELECT =
+            "SELECT q.*, oc.sent AS oc_sent, oc.done AS oc_done, oc.id AS oc_valid_id, ic.id AS ic_valid_id " +
+            "FROM qsos q " +
+            "LEFT JOIN cards oc ON q.out_card_id = oc.id AND oc.type = 1 " +
+            "LEFT JOIN cards ic ON q.in_card_id = ic.id AND ic.type = 0";
+
+    /** 给指定表增量补齐 TEXT NOT NULL DEFAULT '' 列（已存在则跳过），保证跨多版本升级安全幂等。 */
+    private static void addTextColumnToTableIfMissing(SQLiteDatabase db, String table, String column) {
+        Cursor c = db.rawQuery("PRAGMA table_info(" + table + ")", null);
+        boolean found = false;
+        try {
+            int idx = c.getColumnIndex("name");
+            while (c.moveToNext()) {
+                if (column.equals(c.getString(idx))) { found = true; break; }
+            }
+        } finally {
+            c.close();
+        }
+        if (!found) {
+            db.execSQL("ALTER TABLE " + table + " ADD COLUMN " + column + " TEXT NOT NULL DEFAULT ''");
+        }
+    }
+
+    private static void createQsoLogTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS qsos (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                "callsign TEXT NOT NULL DEFAULT '', " +
+                "qso_date INTEGER NOT NULL DEFAULT 0, " +
+                "time_on TEXT NOT NULL DEFAULT '', " +
+                "band TEXT NOT NULL DEFAULT '', " +
+                "mode TEXT NOT NULL DEFAULT '', " +
+                "submode TEXT NOT NULL DEFAULT '', " +
+                "freq TEXT NOT NULL DEFAULT '', " +
+                "rst_sent TEXT NOT NULL DEFAULT '', " +
+                "rst_rcvd TEXT NOT NULL DEFAULT '', " +
+                "grid TEXT NOT NULL DEFAULT '', " +
+                "qth TEXT NOT NULL DEFAULT '', " +
+                "power TEXT NOT NULL DEFAULT '', rig TEXT NOT NULL DEFAULT '', antenna TEXT NOT NULL DEFAULT '', " +
+                "name TEXT NOT NULL DEFAULT '', " +
+                "comment TEXT NOT NULL DEFAULT '', " +
+                "my_callsign TEXT NOT NULL DEFAULT '', " +
+                "my_grid TEXT NOT NULL DEFAULT '', " +
+                "out_card_id INTEGER NOT NULL DEFAULT 0, " +
+                "in_card_id INTEGER NOT NULL DEFAULT 0, " +
+                "lotw_rcvd INTEGER NOT NULL DEFAULT 0, " +
+                "created INTEGER NOT NULL DEFAULT 0, " +
+                "updated INTEGER NOT NULL DEFAULT 0)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_qsos_date ON qsos(qso_date DESC)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_qsos_callsign ON qsos(callsign)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_qsos_out_card ON qsos(out_card_id)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_qsos_in_card ON qsos(in_card_id)");
+    }
+
+    private static String cleanUpper(String s) {
+        return s == null ? "" : s.trim().toUpperCase(java.util.Locale.US);
+    }
+
+    private static String cleanBand(String s) {
+        if (s == null) return "";
+        String t = s.trim();
+        return t.isEmpty() ? "" : BandPlan.normalizeBand(t);
+    }
+
+    private static ContentValues qsoValues(QsoRecord q) {
+        ContentValues v = new ContentValues();
+        v.put("callsign", cleanUpper(q.callsign));
+        v.put("qso_date", q.date);
+        String nt = QsoTime.normalize(q.timeOn);
+        v.put("time_on", nt != null ? nt : (q.timeOn == null ? "" : q.timeOn.trim()));
+        v.put("band", cleanBand(q.band));
+        v.put("mode", cleanUpper(q.mode));
+        v.put("submode", cleanUpper(q.submode));
+        v.put("freq", q.freq == null ? "" : q.freq.trim());
+        v.put("rst_sent", q.rstSent == null ? "" : q.rstSent.trim());
+        v.put("rst_rcvd", q.rstRcvd == null ? "" : q.rstRcvd.trim());
+        String ng = GridLocator.normalize(q.grid);
+        v.put("grid", ng != null ? ng : (q.grid == null ? "" : q.grid.trim().toUpperCase(java.util.Locale.US)));
+        v.put("qth", q.qth == null ? "" : q.qth.trim());
+        v.put("power", q.power == null ? "" : q.power.trim());
+        v.put("rig", q.rig == null ? "" : q.rig);
+        v.put("antenna", q.antenna == null ? "" : q.antenna);
+        v.put("name", q.name == null ? "" : q.name.trim());
+        v.put("comment", q.comment == null ? "" : q.comment.trim());
+        v.put("my_callsign", cleanUpper(q.myCallsign));
+        String nmg = GridLocator.normalize(q.myGrid);
+        v.put("my_grid", nmg != null ? nmg : (q.myGrid == null ? "" : q.myGrid.trim().toUpperCase(java.util.Locale.US)));
+        v.put("out_card_id", Math.max(0L, q.outCardId));
+        v.put("in_card_id", Math.max(0L, q.inCardId));
+        v.put("lotw_rcvd", q.lotwRcvd ? 1 : 0);
+        return v;
+    }
+
+    private static QsoRecord readQso(Cursor c) {
+        QsoRecord q = new QsoRecord();
+        q.id = c.getLong(c.getColumnIndexOrThrow("id"));
+        q.callsign = c.getString(c.getColumnIndexOrThrow("callsign"));
+        q.date = c.getLong(c.getColumnIndexOrThrow("qso_date"));
+        q.timeOn = c.getString(c.getColumnIndexOrThrow("time_on"));
+        q.band = c.getString(c.getColumnIndexOrThrow("band"));
+        q.mode = c.getString(c.getColumnIndexOrThrow("mode"));
+        q.submode = c.getString(c.getColumnIndexOrThrow("submode"));
+        q.freq = c.getString(c.getColumnIndexOrThrow("freq"));
+        q.rstSent = c.getString(c.getColumnIndexOrThrow("rst_sent"));
+        q.rstRcvd = c.getString(c.getColumnIndexOrThrow("rst_rcvd"));
+        q.grid = c.getString(c.getColumnIndexOrThrow("grid"));
+        q.qth = c.getString(c.getColumnIndexOrThrow("qth"));
+        q.power = c.getString(c.getColumnIndexOrThrow("power"));
+        q.rig = c.getString(c.getColumnIndexOrThrow("rig"));
+        q.antenna = c.getString(c.getColumnIndexOrThrow("antenna"));
+        q.name = c.getString(c.getColumnIndexOrThrow("name"));
+        q.comment = c.getString(c.getColumnIndexOrThrow("comment"));
+        q.myCallsign = c.getString(c.getColumnIndexOrThrow("my_callsign"));
+        q.myGrid = c.getString(c.getColumnIndexOrThrow("my_grid"));
+        int outValid = c.getColumnIndexOrThrow("oc_valid_id");
+        int inValid = c.getColumnIndexOrThrow("ic_valid_id");
+        q.outCardId = c.isNull(outValid) ? 0L : c.getLong(c.getColumnIndexOrThrow("out_card_id"));
+        q.inCardId = c.isNull(inValid) ? 0L : c.getLong(c.getColumnIndexOrThrow("in_card_id"));
+        int ocSent = c.getColumnIndexOrThrow("oc_sent");
+        int ocDone = c.getColumnIndexOrThrow("oc_done");
+        q.outCardSent = !c.isNull(ocSent) && c.getInt(ocSent) == 1;
+        q.outCardDone = !c.isNull(ocDone) && c.getInt(ocDone) == 1;
+        q.lotwRcvd = c.getInt(c.getColumnIndexOrThrow("lotw_rcvd")) == 1;
+        q.created = c.getLong(c.getColumnIndexOrThrow("created"));
+        q.updated = c.getLong(c.getColumnIndexOrThrow("updated"));
+        return q;
+    }
+
+    public long insertQso(QsoRecord q) {
+        if (q == null || cleanUpper(q.callsign).isEmpty()) return -1L;
+        ContentValues v = qsoValues(q);
+        long now = System.currentTimeMillis();
+        v.put("created", now);
+        v.put("updated", now);
+        long id = getWritableDatabase().insert("qsos", null, v);
+        if (id > 0) q.id = id;
+        return id;
+    }
+
+    public int updateQso(QsoRecord q) {
+        if (q == null || q.id <= 0 || cleanUpper(q.callsign).isEmpty()) return 0;
+        ContentValues v = qsoValues(q);
+        v.put("updated", System.currentTimeMillis());
+        return getWritableDatabase().update("qsos", v, "id = ?", new String[]{String.valueOf(q.id)});
+    }
+
+    public int deleteQso(long id) {
+        return getWritableDatabase().delete("qsos", "id = ?", new String[]{String.valueOf(id)});
+    }
+
+    public QsoRecord getQso(long id) {
+        Cursor c = getReadableDatabase().rawQuery(
+                QSO_SELECT + " WHERE q.id = ?", new String[]{String.valueOf(id)});
+        try {
+            return c.moveToFirst() ? readQso(c) : null;
+        } finally {
+            c.close();
+        }
+    }
+
+    private static String qsoWhere(String query, String band, String mode, List<String> args) {
+        StringBuilder sql = new StringBuilder(" WHERE 1=1");
+        if (band != null && !band.trim().isEmpty()) {
+            sql.append(" AND q.band = ? COLLATE NOCASE");
+            args.add(band.trim());
+        }
+        if (mode != null && !mode.trim().isEmpty()) {
+            sql.append(" AND UPPER(q.mode) = UPPER(?)");
+            args.add(mode.trim());
+        }
+        if (query != null && !query.trim().isEmpty()) {
+            sql.append(" AND (UPPER(q.callsign) LIKE UPPER(?) OR q.qth LIKE ? OR q.grid LIKE ? OR q.comment LIKE ? OR q.name LIKE ?)");
+            String like = "%" + query.trim() + "%";
+            args.add(like);
+            args.add(like);
+            args.add(like);
+            args.add(like);
+            args.add(like);
+        }
+        return sql.toString();
+    }
+
+    public List<QsoRecord> queryQsos(String query, String band, String mode, int limit, int offset) {
+        List<String> args = new ArrayList<String>();
+        String sql = QSO_SELECT + qsoWhere(query, band, mode, args)
+                + " ORDER BY q.qso_date DESC, q.time_on DESC, q.id DESC LIMIT ? OFFSET ?";
+        args.add(String.valueOf(Math.max(1, limit)));
+        args.add(String.valueOf(Math.max(0, offset)));
+        Cursor c = getReadableDatabase().rawQuery(sql, args.toArray(new String[0]));
+        List<QsoRecord> out = new ArrayList<QsoRecord>();
+        try {
+            while (c.moveToNext()) out.add(readQso(c));
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    public int countQsos(String query, String band, String mode) {
+        List<String> args = new ArrayList<String>();
+        String sql = "SELECT COUNT(*) FROM qsos q" + qsoWhere(query, band, mode, args);
+        Cursor c = getReadableDatabase().rawQuery(sql, args.toArray(new String[0]));
+        try {
+            return c.moveToFirst() ? c.getInt(0) : 0;
+        } finally {
+            c.close();
+        }
+    }
+
+    public List<QsoRecord> allQsos() {
+        Cursor c = getReadableDatabase().rawQuery(QSO_SELECT + " ORDER BY q.id ASC", null);
+        List<QsoRecord> out = new ArrayList<QsoRecord>();
+        try {
+            while (c.moveToNext()) out.add(readQso(c));
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    public List<String> distinctQsoBands() {
+        List<String> out = new ArrayList<String>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT DISTINCT band FROM qsos WHERE band <> '' ORDER BY band COLLATE NOCASE", null);
+        try {
+            while (c.moveToNext()) out.add(c.getString(0));
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    public List<String> distinctQsoModes() {
+        List<String> out = new ArrayList<String>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT DISTINCT mode FROM qsos WHERE mode <> '' ORDER BY mode COLLATE NOCASE", null);
+        try {
+            while (c.moveToNext()) out.add(c.getString(0));
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    /**
+     * 供内嵌呼号键盘联想使用的高频历史呼号列表：优先返回最近通联过的 QSO 呼号，
+     * 再补充卡片库中的对方呼号，统一去重并保持最近使用优先顺序。
+     */
+    public List<String> recentCallsignCandidates(int limit) {
+        int max = limit > 0 ? limit : 500;
+        List<String> out = new ArrayList<String>();
+        java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<String>();
+        String[][] queries = new String[][]{
+            {"SELECT UPPER(TRIM(callsign)) FROM qsos WHERE TRIM(callsign) <> '' ORDER BY qso_date DESC, time_on DESC, id DESC LIMIT ?", String.valueOf(max)},
+            {"SELECT UPPER(TRIM(callsign)) FROM cards WHERE TRIM(callsign) <> '' ORDER BY id DESC LIMIT ?", String.valueOf(max)}
+        };
+        for (int i = 0; i < queries.length; i++) {
+            Cursor c = getReadableDatabase().rawQuery(queries[i][0], new String[]{queries[i][1]});
+            try {
+                while (c.moveToNext()) {
+                    String s = c.getString(0);
+                    if (s == null) continue;
+                    s = s.trim();
+                    if (s.length() == 0 || s.length() > 24 || seen.contains(s)) continue;
+                    seen.add(s);
+                    out.add(s);
+                    if (out.size() >= max) return out;
+                }
+            } finally {
+                c.close();
+            }
+        }
+        return out;
+    }
+
+    /** 绑定/解绑某条 QSO 的去卡（type=1）或来卡（type=0）；cardId<=0 表示解绑。只校验方向匹配的卡片。 */
+    public boolean bindQsoCard(long qsoId, long cardId, int type) {
+        if (qsoId <= 0 || (type != 0 && type != 1)) return false;
+        long realCardId = 0L;
+        if (cardId > 0) {
+            QslCard c = get(cardId);
+            if (c == null || c.type != type) return false;
+            realCardId = cardId;
+        }
+        ContentValues v = new ContentValues();
+        if (type == 1) v.put("out_card_id", realCardId);
+        else v.put("in_card_id", realCardId);
+        v.put("updated", System.currentTimeMillis());
+        return getWritableDatabase().update("qsos", v, "id = ?", new String[]{String.valueOf(qsoId)}) > 0;
+    }
+
+    /** 按通联精确口径（呼号 + 兼容波段 + UTC 30 分钟窗口 / 同日回退）查找匹配的 QSO 日志。 */
+    public List<QsoRecord> findExactQsoMatches(String callsign, long dateEpoch, String timeOn, String band) {
+        List<QsoRecord> out = new ArrayList<QsoRecord>();
+        if (callsign == null || callsign.trim().isEmpty()) return out;
+        QslCard target = new QslCard();
+        target.callsign = callsign.trim();
+        target.date = dateEpoch;
+        target.timeOn = timeOn == null ? "" : timeOn;
+        target.band = band == null ? "" : band.trim();
+        Cursor c = getReadableDatabase().rawQuery(QSO_SELECT
+                + " WHERE UPPER(q.callsign) = UPPER(?) ORDER BY q.qso_date DESC, q.time_on DESC, q.id DESC LIMIT 200",
+                new String[]{callsign.trim()});
+        try {
+            while (c.moveToNext()) {
+                QsoRecord q = readQso(c);
+                if (isSameQso(q.toViewCard(), target)) out.add(q);
+            }
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    /** 按呼号查最近的若干条 QSO 日志（供来卡未精确命中时手动挑选候选）。 */
+    public List<QsoRecord> findRecentQsosByCallsign(String callsign, int limit) {
+        List<QsoRecord> out = new ArrayList<QsoRecord>();
+        if (callsign == null || callsign.trim().isEmpty()) return out;
+        Cursor c = getReadableDatabase().rawQuery(QSO_SELECT
+                + " WHERE UPPER(q.callsign) = UPPER(?) ORDER BY q.qso_date DESC, q.time_on DESC, q.id DESC LIMIT ?",
+                new String[]{callsign.trim(), String.valueOf(Math.max(1, limit))});
+        try {
+            while (c.moveToNext()) out.add(readQso(c));
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    /** 事务内把被删卡片在 qsos 表中的外键清零（只更新命中行，绝不触碰其它日志）。 */
+    private static void clearQsoRefsForCards(SQLiteDatabase d, String column, List<Long> cardIds, long now) {
+        if (cardIds == null || cardIds.isEmpty()) return;
+        for (int start = 0; start < cardIds.size(); start += 400) {
+            List<Long> chunk = cardIds.subList(start, Math.min(cardIds.size(), start + 400));
+            StringBuilder sb = new StringBuilder("UPDATE qsos SET ");
+            sb.append(column).append(" = 0, updated = ").append(now).append(" WHERE ")
+                    .append(buildInClause(column, chunk));
+            d.execSQL(sb.toString(), idArgsAsObjects(idArgs(chunk)));
+        }
+    }
+
+    /** 事务内把非恢复卡片集合内的悬空外键清零（Java 内存 Set 判断，避免 SQLite 变量上限）。 */
+    private static void unlinkStaleQsoRefs(SQLiteDatabase d, java.util.Set<Long> survivingCardIds) {
+        Cursor c = d.rawQuery(
+                "SELECT id, out_card_id, in_card_id FROM qsos WHERE out_card_id > 0 OR in_card_id > 0", null);
+        List<Long> needOutClear = new ArrayList<Long>();
+        List<Long> needInClear = new ArrayList<Long>();
+        try {
+            while (c.moveToNext()) {
+                long rowId = c.getLong(0);
+                long outId = c.getLong(1);
+                long inId = c.getLong(2);
+                if (outId > 0 && !survivingCardIds.contains(Long.valueOf(outId))) needOutClear.add(Long.valueOf(rowId));
+                if (inId > 0 && !survivingCardIds.contains(Long.valueOf(inId))) needInClear.add(Long.valueOf(rowId));
+            }
+        } finally {
+            c.close();
+        }
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < needOutClear.size(); i += 400) {
+            List<Long> chunk = needOutClear.subList(i, Math.min(needOutClear.size(), i + 400));
+            ContentValues v = new ContentValues();
+            v.put("out_card_id", 0);
+            v.put("updated", now);
+            d.update("qsos", v, buildInClause("id", chunk), idArgs(chunk));
+        }
+        for (int i = 0; i < needInClear.size(); i += 400) {
+            List<Long> chunk = needInClear.subList(i, Math.min(needInClear.size(), i + 400));
+            ContentValues v = new ContentValues();
+            v.put("in_card_id", 0);
+            v.put("updated", now);
+            d.update("qsos", v, buildInClause("id", chunk), idArgs(chunk));
+        }
     }
 
     private static void createExtraQsoTable(SQLiteDatabase db) {
@@ -112,7 +503,7 @@ public class QslDb extends SQLiteOpenHelper {
                 "rst_sent TEXT NOT NULL DEFAULT '', " +
                 "rst_rcvd TEXT NOT NULL DEFAULT '', " +
                 "grid TEXT NOT NULL DEFAULT '', " +
-                "power TEXT NOT NULL DEFAULT '', " +
+                "power TEXT NOT NULL DEFAULT '', rig TEXT NOT NULL DEFAULT '', antenna TEXT NOT NULL DEFAULT '', " +
                 "created INTEGER NOT NULL DEFAULT 0)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_card_qsos_card ON card_qsos(card_id)");
     }
@@ -130,6 +521,8 @@ public class QslDb extends SQLiteOpenHelper {
         v.put("rst_rcvd", q.rstRcvd == null ? "" : q.rstRcvd);
         v.put("grid", q.grid == null ? "" : q.grid);
         v.put("power", q.power == null ? "" : q.power);
+        v.put("rig", q.rig == null ? "" : q.rig);
+        v.put("antenna", q.antenna == null ? "" : q.antenna);
         v.put("created", System.currentTimeMillis());
         return v;
     }
@@ -148,6 +541,8 @@ public class QslDb extends SQLiteOpenHelper {
         q.rstRcvd = c.getString(c.getColumnIndexOrThrow("rst_rcvd"));
         q.grid = c.getString(c.getColumnIndexOrThrow("grid"));
         q.power = c.getString(c.getColumnIndexOrThrow("power"));
+        q.rig = c.getString(c.getColumnIndexOrThrow("rig"));
+        q.antenna = c.getString(c.getColumnIndexOrThrow("antenna"));
         return q;
     }
 
@@ -533,12 +928,15 @@ public class QslDb extends SQLiteOpenHelper {
         }
         SQLiteDatabase d = getWritableDatabase();
         int total = 0;
+        long now = System.currentTimeMillis();
         d.beginTransaction();
         try {
             for (int start = 0; start < ids.size(); start += 400) {
                 List<Long> chunk = ids.subList(start, Math.min(ids.size(), start + 400));
                 String where = buildInClause("id", chunk);
                 d.delete("card_qsos", buildInClause("card_id", chunk), idArgs(chunk));
+                clearQsoRefsForCards(d, "out_card_id", chunk, now);
+                clearQsoRefsForCards(d, "in_card_id", chunk, now);
                 total += d.delete("cards", where, idArgs(chunk));
             }
             d.setTransactionSuccessful();
@@ -557,6 +955,11 @@ public class QslDb extends SQLiteOpenHelper {
         d.beginTransaction();
         int n;
         try {
+            List<Long> single = new ArrayList<Long>();
+            single.add(Long.valueOf(id));
+            long now = System.currentTimeMillis();
+            clearQsoRefsForCards(d, "out_card_id", single, now);
+            clearQsoRefsForCards(d, "in_card_id", single, now);
             n = d.delete("cards", "id = ?", new String[]{String.valueOf(id)});
             d.delete("card_qsos", "card_id = ?", new String[]{String.valueOf(id)});
             d.setTransactionSuccessful();
@@ -652,6 +1055,15 @@ public class QslDb extends SQLiteOpenHelper {
     }
 
     public void restoreAll(List<QslCard> cards, List<QsoItem> extraItems) {
+        restoreAll(cards, extraItems, null);
+    }
+
+    /**
+     * 覆盖导入（单事务）。
+     * qsoLogs 语义：非 null（备份里含 qsos.csv）→ 清空 qsos 表并按备份精确写回（含外键校验）；
+     *              为 null（老版备份不含 qsos.csv）→ 保留本机现有 QSO 日志，仅把指向已失效卡片的外键清零。
+     */
+    public void restoreAll(List<QslCard> cards, List<QsoItem> extraItems, List<QsoRecord> qsoLogs) {
         if (cards == null || cards.isEmpty()) {
             throw new IllegalArgumentException("备份里没有卡片记录");
         }
@@ -682,6 +1094,28 @@ public class QslDb extends SQLiteOpenHelper {
                     if (q == null || !ids.contains(Long.valueOf(q.cardId))) continue;
                     d.insertOrThrow("card_qsos", null, extraValues(q));
                 }
+            }
+            if (qsoLogs != null) {
+                d.delete("qsos", null, null);
+                java.util.HashSet<Long> qIds = new java.util.HashSet<Long>();
+                long now = System.currentTimeMillis();
+                for (int i = 0; i < qsoLogs.size(); i++) {
+                    QsoRecord q = qsoLogs.get(i);
+                    if (q == null || cleanUpper(q.callsign).isEmpty()) continue;
+                    if (q.id > 0 && !qIds.add(Long.valueOf(q.id))) {
+                        throw new IllegalArgumentException("备份通联日志中存在重复的记录 ID: " + q.id);
+                    }
+                    if (q.outCardId > 0 && !ids.contains(Long.valueOf(q.outCardId))) q.outCardId = 0L;
+                    if (q.inCardId > 0 && !ids.contains(Long.valueOf(q.inCardId))) q.inCardId = 0L;
+                    ContentValues v = qsoValues(q);
+                    if (q.id > 0) v.put("id", q.id);
+                    v.put("created", q.created > 0 ? q.created : now);
+                    v.put("updated", q.updated > 0 ? q.updated : now);
+                    long r = d.insertOrThrow("qsos", null, v);
+                    if (r <= 0) throw new IllegalStateException("第 " + (i + 1) + " 条通联日志写入失败");
+                }
+            } else {
+                unlinkStaleQsoRefs(d, ids);
             }
             d.setTransactionSuccessful();
         } finally {
@@ -750,6 +1184,11 @@ public class QslDb extends SQLiteOpenHelper {
                 for (QsoItem sq : sub) {
                     appendUniqueQso(bases, mergedExtras, sq, keep.callsign);
                 }
+                String refCol = keep.type == 1 ? "out_card_id" : "in_card_id";
+                ContentValues rebind = new ContentValues();
+                rebind.put(refCol, keepId);
+                rebind.put("updated", System.currentTimeMillis());
+                d.update("qsos", rebind, refCol + " = ?", new String[]{String.valueOf(o.id)});
                 d.delete("cards", "id = ?", new String[]{String.valueOf(o.id)});
                 d.delete("card_qsos", "card_id = ?", new String[]{String.valueOf(o.id)});
                 if (nonEmpty(o.frontPath)) orphanCandidatePhotos.add(o.frontPath);
@@ -834,6 +1273,8 @@ public class QslDb extends SQLiteOpenHelper {
         v.put("my_grid", c.myGrid == null ? "" : c.myGrid);
         v.put("submode", c.submode == null ? "" : c.submode);
         v.put("power", c.power == null ? "" : c.power);
+        v.put("rig", c.rig == null ? "" : c.rig);
+        v.put("antenna", c.antenna == null ? "" : c.antenna);
         return v;
     }
 
@@ -864,6 +1305,8 @@ public class QslDb extends SQLiteOpenHelper {
         card.myGrid = str(c, "my_grid");
         card.submode = str(c, "submode");
         card.power = str(c, "power");
+        card.rig = str(c, "rig");
+        card.antenna = str(c, "antenna");
         card.created = c.getLong(c.getColumnIndexOrThrow("created"));
         card.updated = c.getLong(c.getColumnIndexOrThrow("updated"));
         return card;

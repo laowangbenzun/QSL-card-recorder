@@ -23,6 +23,7 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.MotionEvent;
 import android.view.ViewGroup;
@@ -55,6 +56,8 @@ public class MainActivity extends BasePage {
     public static final int REQ_EXPORT_SAFETY = 9103;
     public static final int REQ_IMPORT_ADIF = 9104;
     public static final int REQ_EXPORT_ADIF = 9105;
+    public static final int REQ_EXPORT_QSO_ADIF = 9106;
+    public static final int REQ_RECORD_AUDIO = 9201;
     private QslDb db;
     private SettingsPanel panel;
     private ThumbLoader thumbs;
@@ -97,6 +100,8 @@ public class MainActivity extends BasePage {
     private android.widget.HorizontalScrollView filterScroll;
     private TextView btnSelect;
     private TextView subTitle;
+    private HitokotoClient.HitokotoItem shownHitokoto;
+    private HitokotoManager.Listener hitokotoListener;
     private final java.util.HashSet<Long> selectedIds = new java.util.HashSet<Long>();
     private boolean selecting;
     private LinearLayout filterBar;
@@ -106,13 +111,15 @@ public class MainActivity extends BasePage {
     private static final String[] STATUS_LABELS = {"待寄出", "待回卡", "已回卡"};
     private LinearLayout listPage;
     private ScrollView settingsPage;
+    private QsoLogPanel logPanel;
     private View fab;
     private TextView[] navLabels;
     private NavIcon[] navIcons;
     private FrameLayout[] navPills;
     private AuroraBackdrop aurora;
     private int currentType = 0;   // 0 = 来卡, 1 = 去卡
-    private int page = 0;         // 0 来卡, 1 去卡, 2 设置
+    static final int PAGE_IN = 0, PAGE_OUT = 1, PAGE_LOG = 2, PAGE_SETTINGS = 3, PAGE_COUNT = 4;
+    private int page = 0;         // 0 来卡, 1 去卡, 2 通联日志, 3 设置
     private boolean firstShow = true;
 
     private final int[] memFirst = new int[]{0, 0};
@@ -167,8 +174,45 @@ public class MainActivity extends BasePage {
         titleCol.addView(title);
         subTitle = text("记录每一次空中相遇", 12, p.sub);
         subTitle.setPadding(dp(1), dp(2), 0, 0);
+        subTitle.setSingleLine(true);
+        subTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        subTitle.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (!Defaults.hitokotoEnabled(MainActivity.this)) return;
+                shownHitokoto = HitokotoManager.nextLocalFallback(MainActivity.this);
+                updateSubTitleForPage(page, true);
+            }
+        });
+        subTitle.setOnLongClickListener(new View.OnLongClickListener() {
+            public boolean onLongClick(View v) {
+                if (!Defaults.hitokotoEnabled(MainActivity.this) || shownHitokoto == null) return false;
+                showHitokotoDetailDialog();
+                return true;
+            }
+        });
         titleCol.addView(subTitle);
         headRow.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        FrameLayout statsBtn = new FrameLayout(this);
+        statsBtn.setBackground(GlassDrawable.soft(this, p, 15));
+        Ui.roundClip(statsBtn, dp(15), 0f);
+        statsBtn.setContentDescription("统计看板");
+        ImageView statsIv = new ImageView(this);
+        statsIv.setImageDrawable(new IconDrawable(IconDrawable.STATS, p.accent));
+        statsIv.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        int stPad = dp(10);
+        statsIv.setPadding(stPad, stPad, stPad, stPad);
+        statsBtn.addView(statsIv, new FrameLayout.LayoutParams(-1, -1));
+        statsBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                openStatsDashboard();
+            }
+        });
+        Motion.pressFeedback(statsBtn, 0.9f);
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        sbLp.leftMargin = dp(12);
+        sbLp.topMargin = dp(2);
+        headRow.addView(statsBtn, sbLp);
 
         // 内容区
         pagerContent = new SwipePagerFrameLayout(this);
@@ -189,6 +233,8 @@ public class MainActivity extends BasePage {
                 memFirst[0] = 0;
                 memFirst[1] = 0;
                 reload(0, 0);
+                if (!Defaults.hitokotoEnabled(MainActivity.this)) shownHitokoto = null;
+                updateSubTitleForPage(page, true);
             }
         });
         settingsPage.addView(panel, new LinearLayout.LayoutParams(-1, -2));
@@ -196,6 +242,14 @@ public class MainActivity extends BasePage {
         settingsPage.setClipToPadding(false);
         settingsPage.setPadding(0, 0, 0, dp(96));
         content.addView(settingsPage, new FrameLayout.LayoutParams(-1, -1));
+
+        logPanel = new QsoLogPanel(this, p, new QsoLogPanel.Host() {
+            public void onRequestExportQsoAdif() {
+                confirmExportQsoAdif();
+            }
+        });
+        logPanel.setVisibility(View.GONE);
+        content.addView(logPanel, new FrameLayout.LayoutParams(-1, -1));
 
         // HyperOS 4 悬浮柔光玻璃胶囊 Dock（悬浮于列表内容之上，环境光可透入）
         LinearLayout bar = new LinearLayout(this);
@@ -205,12 +259,14 @@ public class MainActivity extends BasePage {
         setupDockBackdropBlur(bar, dockGlass);
         Ui.roundClip(bar, dp(31), p.dark ? 0f : dp(2.5f));
         bar.setPadding(dp(8), dp(4), dp(8), dp(4));
-        navLabels = new TextView[3];
-        navIcons = new NavIcon[3];
-        navPills = new FrameLayout[3];
-        String[] names = {"来卡", "去卡", "设置"};
-        for (int i = 0; i < 3; i++) {
-            bar.addView(navItem(names[i], i), new LinearLayout.LayoutParams(0, dp(54), 1f));
+        navLabels = new TextView[PAGE_COUNT];
+        navIcons = new NavIcon[PAGE_COUNT];
+        navPills = new FrameLayout[PAGE_COUNT];
+        String[] names = {"来卡", "去卡", "通联", "设置"};
+        for (int i = 0; i < PAGE_COUNT; i++) {
+            LinearLayout item = navItem(names[i], i);
+            item.setContentDescription(names[i] + "标签");
+            bar.addView(item, new LinearLayout.LayoutParams(0, dp(54), 1f));
         }
         FrameLayout.LayoutParams dockLp = new FrameLayout.LayoutParams(-1, dp(62));
         dockLp.gravity = Gravity.BOTTOM;
@@ -231,7 +287,10 @@ public class MainActivity extends BasePage {
         setContentView(root);
         startImeVisibilityWatch();
         selectPage(0);
-        int startPage = savedInstanceState != null ? savedInstanceState.getInt("main_page", 0) : 0;
+        int startPage = savedInstanceState != null
+                ? savedInstanceState.getInt("main_page", Defaults.startPage(this))
+                : Defaults.startPage(this);
+        if (startPage < 0 || startPage >= PAGE_COUNT) startPage = 0;
         if (startPage != 0) selectPage(startPage, false);
         if (savedInstanceState != null) {
             String savedQ = savedInstanceState.getString("main_query", "");
@@ -244,7 +303,7 @@ public class MainActivity extends BasePage {
         }
         final int restoreScrollY = savedInstanceState != null
                 ? savedInstanceState.getInt("settings_scroll", 0) : 0;
-        if (startPage == 2 && restoreScrollY > 0) {
+        if (startPage == PAGE_SETTINGS && restoreScrollY > 0) {
             settingsPage.getViewTreeObserver().addOnGlobalLayoutListener(
                     new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
                         public void onGlobalLayout() {
@@ -259,6 +318,82 @@ public class MainActivity extends BasePage {
         updateChips();
         maybeRemindOverdue();
         maybeShowWhatsNew();
+        if (savedInstanceState == null) handleStatsFilterIntent(getIntent());
+        if (savedInstanceState == null) handleVoiceHistoryFillIntent(getIntent());
+        initHitokotoSubtitle();
+    }
+
+    /** 主页一言签名初始化：仅在此前的 Consent.hasAgreed 校验通过后才会执行。 */
+    private void initHitokotoSubtitle() {
+        if (!Consent.hasAgreed(this)) return;
+        shownHitokoto = Defaults.hitokotoEnabled(this) ? HitokotoManager.currentItem(this) : null;
+        hitokotoListener = new HitokotoManager.Listener() {
+            public void onHitokotoUpdated(HitokotoClient.HitokotoItem item) {
+                if (item == null || isFinishing() || subTitle == null) return;
+                if (!Defaults.hitokotoEnabled(MainActivity.this)) return;
+                shownHitokoto = item;
+                updateSubTitleForPage(page, true);
+            }
+        };
+        HitokotoManager.registerListener(hitokotoListener);
+        updateSubTitleForPage(page, false);
+        HitokotoManager.onAppMainActivityStart(this);
+    }
+
+    /** 长按副标题：查看完整出处与分类，网络句可跳转一言官方原句页；提供本地换句入口（不联网）。 */
+    private void showHitokotoDetailDialog() {
+        final HitokotoClient.HitokotoItem item = shownHitokoto;
+        if (item == null) return;
+        StringBuilder msg = new StringBuilder();
+        msg.append(item.text);
+        msg.append("\n\n出处：").append(item.sourceLabel());
+        if (!item.localFallback) {
+            String label = hitokotoTypeLabel(item.type);
+            if (label.length() > 0) msg.append("\n分类：").append(label);
+            msg.append("\n\n来自一言公益语句库（hitokoto.cn），仅作主页寄语展示。");
+        } else {
+            msg.append("\n\n本条为 App 内置本地寄语，未发起网络请求。");
+        }
+        android.app.AlertDialog.Builder b = Ui.dialog(this)
+                .setTitle(item.localFallback ? "本地寄语" : "一言 · 出处")
+                .setMessage(msg.toString())
+                .setNeutralButton("换一句本地寄语", new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        shownHitokoto = HitokotoManager.nextLocalFallback(MainActivity.this);
+                        updateSubTitleForPage(page, true);
+                    }
+                })
+                .setNegativeButton("关闭", null);
+        if (item.pageUrl().length() > 0) {
+            b.setPositiveButton("查看原句", new android.content.DialogInterface.OnClickListener() {
+                public void onClick(android.content.DialogInterface d, int which) {
+                    try {
+                        android.content.Intent it = new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(item.pageUrl()));
+                        startActivity(it);
+                    } catch (Exception e) {
+                        android.widget.Toast.makeText(MainActivity.this, "未找到可用浏览器", android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
+        }
+        b.show();
+    }
+
+    private static String hitokotoTypeLabel(String type) {
+        if (type == null) return "";
+        if ("a".equals(type)) return "动画";
+        if ("b".equals(type)) return "漫画";
+        if ("c".equals(type)) return "游戏";
+        if ("d".equals(type)) return "文学";
+        if ("e".equals(type)) return "原创";
+        if ("f".equals(type)) return "来自网络";
+        if ("g".equals(type)) return "其他";
+        if ("h".equals(type)) return "影视";
+        if ("i".equals(type)) return "诗词";
+        if ("k".equals(type)) return "哲学";
+        if ("l".equals(type)) return "抖机灵";
+        return "";
     }
 
     private TextView addChip(String label, View.OnClickListener l) {
@@ -671,6 +806,7 @@ public class MainActivity extends BasePage {
         iconBox.addView(pill, new FrameLayout.LayoutParams(dp(48), dp(28)));
 
         NavIcon icon = new NavIcon(this, index, p.sub);
+        icon.setContentDescription(label);
         navIcons[index] = icon;
         FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(dp(22), dp(22));
         ilp.gravity = Gravity.CENTER;
@@ -705,7 +841,9 @@ public class MainActivity extends BasePage {
             int col = active ? p.accent : p.sub;
             navLabels[i].setTextColor(col);
             navLabels[i].setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
+            navIcons[i].setDark(p.dark);
             navIcons[i].setIconColor(col);
+            navIcons[i].setActiveState(active, animate);
             if (navPills != null && navPills[i] != null && active && animate
                     && Motion.animationsEnabled(this)) {
                 Motion.pop(navIcons[i]);
@@ -865,7 +1003,15 @@ public class MainActivity extends BasePage {
 
     private void updateSubTitleForPage(int index, boolean animate) {
         if (subTitle == null) return;
-        String want = index == 1 ? "寄出每一份空中约定" : (index == 2 ? "备份数据与个性偏好" : "记录每一次空中相遇");
+        String want;
+        if (Defaults.hitokotoEnabled(this) && shownHitokoto != null
+                && shownHitokoto.text != null && shownHitokoto.text.length() > 0) {
+            want = shownHitokoto.text;
+        } else {
+            want = index == 1 ? "寄出每一份空中约定"
+                    : (index == PAGE_LOG ? "每一次通联都有据可循"
+                    : (index == PAGE_SETTINGS ? "备份数据与个性偏好" : "记录每一次空中相遇"));
+        }
         if (!want.contentEquals(subTitle.getText())) {
             subTitle.setText(want);
             if (animate && !firstShow && Motion.animationsEnabled(this)) {
@@ -889,7 +1035,9 @@ public class MainActivity extends BasePage {
                 if (Motion.animationsEnabled(this)) grid.smoothScrollToPosition(0);
                 else grid.setSelection(0);
             }
-        } else if (index == 2 && settingsPage != null) {
+        } else if (index == PAGE_LOG && logPanel != null) {
+            logPanel.smoothScrollToTop();
+        } else if (index == PAGE_SETTINGS && settingsPage != null) {
             if (Motion.animationsEnabled(this)) settingsPage.smoothScrollTo(0, 0);
             else settingsPage.scrollTo(0, 0);
         }
@@ -908,7 +1056,8 @@ public class MainActivity extends BasePage {
     }
 
     private void selectPage(int index, boolean playTransition) {
-        if (index < 0 || index > 2) return;
+        if (index < 0 || index >= PAGE_COUNT) return;
+        if (index != page) CallsignKeyboardController.hide(this);
         if (swipeAnimating && index != page) {
             // 用户横滑途中又点了 Dock：立即取消未完成交接并清理快照，绝不留残影
             cancelSwipeCommitNow();
@@ -928,9 +1077,16 @@ public class MainActivity extends BasePage {
         page = index;
         boolean list = index == 0 || index == 1;
         if (list) currentType = index;
+        if (index != PAGE_LOG && logPanel != null) {
+            logPanel.cancelVoiceForHostPause();
+        }
+        if (index == PAGE_LOG && logPanel != null) {
+            logPanel.syncDefaultsFromSettingsIfClean();
+        }
         updateChips();
         listPage.setVisibility(list ? View.VISIBLE : View.GONE);
-        settingsPage.setVisibility(list ? View.GONE : View.VISIBLE);
+        if (logPanel != null) logPanel.setVisibility(index == PAGE_LOG ? View.VISIBLE : View.GONE);
+        settingsPage.setVisibility(index == PAGE_SETTINGS ? View.VISIBLE : View.GONE);
         fab.setVisibility(list ? View.VISIBLE : View.GONE);
         if (!list) emptyView.setVisibility(View.GONE);
         refreshNavAppearance(true);
@@ -949,15 +1105,23 @@ public class MainActivity extends BasePage {
                 }
                 emptyView.setVisibility(View.GONE);
             }
+        } else if (index == PAGE_LOG && logPanel != null) {
+            logPanel.refreshData(false);
         }
-        if (playTransition) animatePage(list ? listPage : settingsPage, list, from, index);
+        if (playTransition) animatePage(surfaceForPage(index), list, from, index);
         if (list) reload(memFirst[index], memTop[index]);
     }
 
     // ===================== 主页面左右横滑切换 =====================
 
+    private View surfaceForPage(int index) {
+        if (index == PAGE_LOG) return logPanel;
+        if (index == PAGE_SETTINGS) return settingsPage;
+        return listPage;
+    }
+
     private View currentPageSurface() {
-        return page == 2 ? settingsPage : listPage;
+        return surfaceForPage(page);
     }
 
     /** 手指拖动时 1:1 满透明度跟手（不做 0.90 打折与变灰露底，零粘滞感）。 */
@@ -980,6 +1144,7 @@ public class MainActivity extends BasePage {
 
     private void resetSwipeSurfacesStatic() {
         Motion.resetVisualState(listPage);
+        if (logPanel != null) Motion.resetVisualState(logPanel);
         Motion.resetVisualState(settingsPage);
         if (emptyView != null) Motion.resetVisualState(emptyView);
     }
@@ -996,7 +1161,7 @@ public class MainActivity extends BasePage {
             return;
         }
         int target = effDx < 0 ? page + 1 : page - 1;
-        if (target < 0 || target > 2 || navPills[target] == null) {
+        if (target < 0 || target >= PAGE_COUNT || navPills[target] == null) {
             pill.setTranslationX(effDx * 0.12f);
             return;
         }
@@ -1127,15 +1292,17 @@ public class MainActivity extends BasePage {
 
     private Bitmap capturePagerSnapshot(int w, int h) {
         if (w <= 0 || h <= 0 || pagerContent == null) return null;
-        float lTx = listPage.getTranslationX();
-        float sTx = settingsPage.getTranslationX();
-        float eTx = emptyView != null ? emptyView.getTranslationX() : 0f;
+        int n = pagerContent.getChildCount();
+        final View[] children = new View[n];
+        final float[] txs = new float[n];
+        for (int i = 0; i < n; i++) {
+            children[i] = pagerContent.getChildAt(i);
+            txs[i] = children[i].getTranslationX();
+        }
         Bitmap bmp = null;
         try {
-            // 临时归零位移把当前页面完整合成画到 Bitmap，画完立刻恢复，保证画面 100% 原位不变
-            listPage.setTranslationX(0f);
-            settingsPage.setTranslationX(0f);
-            if (emptyView != null) emptyView.setTranslationX(0f);
+            // 临时归零所有子页位移把当前页面完整合成画到 Bitmap，画完立刻恢复，保证画面 100% 原位不变
+            for (int i = 0; i < n; i++) children[i].setTranslationX(0f);
             bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(bmp);
             pagerContent.draw(c);
@@ -1145,15 +1312,13 @@ public class MainActivity extends BasePage {
             }
             bmp = null;
         } finally {
-            listPage.setTranslationX(lTx);
-            settingsPage.setTranslationX(sTx);
-            if (emptyView != null) emptyView.setTranslationX(eTx);
+            for (int i = 0; i < n; i++) children[i].setTranslationX(txs[i]);
         }
         return bmp;
     }
 
     private void commitSwipePage(final int target, final float vx) {
-        if (target < 0 || target > 2 || target == page) {
+        if (target < 0 || target >= PAGE_COUNT || target == page) {
             cancelSwipeVisual(true);
             return;
         }
@@ -1192,7 +1357,7 @@ public class MainActivity extends BasePage {
         selectPage(target, false); // 同步切换页面状态 + 写入预取缓存数据与正确列数
         swipeAnimating = true;
 
-        final View inSurface = target == 2 ? settingsPage : listPage;
+        final View inSurface = surfaceForPage(target);
         final float inStart = startTx - dir * w;
         final float outEnd = dir * w;
         final float delta = outEnd - startTx;
@@ -1265,7 +1430,14 @@ public class MainActivity extends BasePage {
     }
 
     private boolean touchInsideChild(MotionEvent ev, View child, float extraPad) {
-        if (child == null || child.getVisibility() != View.VISIBLE || child.getHeight() <= 0) return false;
+        if (child == null || child.getHeight() <= 0) return false;
+        View cur = child;
+        while (cur != null) {
+            if (cur.getVisibility() != View.VISIBLE) return false;
+            if (cur == pagerContent) break;
+            if (!(cur.getParent() instanceof View)) break;
+            cur = (View) cur.getParent();
+        }
         float top = pagerTopOf(child);
         float y = ev.getY();
         return y >= top - extraPad && y <= top + child.getHeight() + extraPad;
@@ -1351,7 +1523,9 @@ public class MainActivity extends BasePage {
                 excludedStart = nearBottomDock
                         || touchInsideChild(ev, searchRow, dp(2))
                         || touchInsideChild(ev, filterScroll, dp(4))
-                        || touchInsideChild(ev, selectBar, dp(2));
+                        || touchInsideChild(ev, selectBar, dp(2))
+                        || (page == PAGE_LOG && logPanel != null
+                            && touchInsideChild(ev, logPanel.getEntryCardView(), dp(2)));
                 return false;
             }
             if (selecting || (search != null && search.hasFocus())
@@ -1468,7 +1642,7 @@ public class MainActivity extends BasePage {
                 }
                 takeoverDone = true;
                 float dx = curX - downX;
-                boolean canSwitch = (dx < 0 && page < 2) || (dx > 0 && page > 0);
+                boolean canSwitch = (dx < 0 && page < PAGE_COUNT - 1) || (dx > 0 && page > 0);
                 // 可翻页方向 1:1 零延迟跟手；到边界时 0.26 橡皮筋阻尼
                 float effDx = canSwitch ? dx : dx * 0.26f;
                 applySwipeTransform(effDx);
@@ -1495,7 +1669,7 @@ public class MainActivity extends BasePage {
                     return true;
                 }
                 int target = dx < 0 ? page + 1 : page - 1;
-                boolean inRange = target >= 0 && target <= 2;
+                boolean inRange = target >= 0 && target < PAGE_COUNT;
                 float w = Math.max(1f, getWidth());
                 boolean byDistance = Math.abs(dx) >= w * 0.18f;
                 boolean byVelocity = Math.abs(vx) >= dp(950) && (vx < 0) == (dx < 0) && Math.abs(dx) > dp(16);
@@ -1522,8 +1696,8 @@ public class MainActivity extends BasePage {
         }
         incoming.animate().setListener(null).cancel();
         // 来卡 <-> 去卡共用列表容器：由 Dock 胶囊连续滑行 + 同帧缓存数据切换承担过渡，不闪屏；
-        // 与设置页互切时做轻量淡入上浮过渡
-        boolean crossSettings = (from == 2) != (index == 2);
+        // 与通联日志页/设置页互切时做轻量淡入上浮过渡
+        boolean crossSettings = (from == PAGE_LOG || from == PAGE_SETTINGS || index == PAGE_LOG || index == PAGE_SETTINGS);
         if (crossSettings) {
             incoming.setAlpha(0.25f);
             incoming.setTranslationY(dp(12));
@@ -1682,6 +1856,8 @@ public class MainActivity extends BasePage {
 
     @Override
     protected void onDestroy() {
+        if (logPanel != null) logPanel.destroyVoice();
+        CallsignKeyboardController.detachActivity(this);
         cancelSwipeCommitNow();
         cancelSwipeBounce();
         handler.removeCallbacksAndMessages(null);
@@ -1693,11 +1869,84 @@ public class MainActivity extends BasePage {
         }
         imeLayoutListener = null;
         imeDecor = null;
+        if (hitokotoListener != null) {
+            HitokotoManager.unregisterListener(hitokotoListener);
+            hitokotoListener = null;
+        }
         super.onDestroy();
+    }
+
+    /** 音量键 PTT 优先在窗口事件分发层接管，防止系统音量面板在 onKeyDown 之前吞掉长按与松手事件。 */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event != null) {
+            int kc = event.getKeyCode();
+            if (kc == KeyEvent.KEYCODE_VOLUME_UP || kc == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                int action = event.getAction();
+                if ((action == KeyEvent.ACTION_DOWN || action == KeyEvent.ACTION_UP) && logPanel != null
+                        && (page == PAGE_LOG || logPanel.isVoicePttActive())) {
+                    boolean down = (action == KeyEvent.ACTION_DOWN);
+                    if (logPanel.handleVoiceVolumeKey(down, kc, down ? event.getRepeatCount() : 0)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus && logPanel != null) {
+            logPanel.handleVoiceWindowFocusLost();
+        }
+    }
+
+    /** 音量键 PTT：仅通联页按下音量键开始录音、松开识别（可设置关闭）。 */
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if ((keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
+                && page == PAGE_LOG && logPanel != null && event != null) {
+            if (logPanel.handleVoiceVolumeKey(true, keyCode, event.getRepeatCount())) return true;
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    public boolean onKeyUp(int keyCode, KeyEvent event) {
+        if ((keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
+                && logPanel != null && event != null) {
+            if (logPanel.handleVoiceVolumeKey(false, keyCode, 0)) return true;
+        }
+        return super.onKeyUp(keyCode, event);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_RECORD_AUDIO) {
+            boolean granted = grantResults != null && grantResults.length > 0
+                    && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if (logPanel != null) logPanel.handleVoicePermissionResult(granted);
+        }
     }
 
     @Override
     public void onBackPressed() {
+        if (selecting) {
+            // 多选状态下按返回键（手势/导航键/返回箭头）应优先退出多选，而不是直接退出应用
+            CallsignKeyboardController.hideIfShowing(this);
+            if (search != null && search.hasFocus()) {
+                search.clearFocus();
+            }
+            hideKeyboardOnly();
+            exitSelect();
+            return;
+        }
+        if (CallsignKeyboardController.hideIfShowing(this)) {
+            return;
+        }
         // 分层返回：搜索框聚焦时第一次返回只收键盘保留搜索词；键盘收起后第二次返回清空搜索过滤；第三次正常退出
         if (search != null && search.hasFocus()) {
             hideKeyboardOnly();
@@ -1756,6 +2005,23 @@ public class MainActivity extends BasePage {
                 && data != null && data.getData() != null && panel != null) {
             panel.exportAdifTo(data.getData());
         }
+        if (requestCode == REQ_EXPORT_QSO_ADIF && resultCode == RESULT_OK
+                && data != null && data.getData() != null && logPanel != null) {
+            logPanel.performExportAdifTo(data.getData());
+        }
+    }
+
+    /** 发起 SAF 选择位置导出 QSO 日志 ADIF（可在测试中直接调用验证 Intent）。 */
+    void confirmExportQsoAdif() {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("text/plain");
+        intent.putExtra(Intent.EXTRA_TITLE, AdifIO.suggestQsoLogFileName());
+        try {
+            startActivityForResult(intent, REQ_EXPORT_QSO_ADIF);
+        } catch (Exception e) {
+            Toast.makeText(this, "无法打开文件选择器", Toast.LENGTH_SHORT).show();
+        }
     }
 
     @Override
@@ -1768,11 +2034,96 @@ public class MainActivity extends BasePage {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleStatsFilterIntent(intent);
+        handleVoiceHistoryFillIntent(intent);
+    }
+
+    private void openStatsDashboard() {
+        try {
+            startActivity(new Intent(this, StatsActivity.class));
+            overridePendingTransition(R.anim.hyper_open_in, R.anim.fade_out);
+        } catch (Exception e) {
+            android.widget.Toast.makeText(this, "暂时无法打开统计看板", android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** 处理统计看板回跳：应用波段/模式/状态筛选并切到指定 Tab，立即生效且防旋转重放。 */
+    /** 从语音识别记录页「一键填入表单」回跳：切到通联 Tab、填入字段并显示状态卡，绝不自动保存或重写历史。 */
+    void handleVoiceHistoryFillIntent(Intent it) {
+        if (it == null || !it.getBooleanExtra("from_voice_history", false)) return;
+        it.removeExtra("from_voice_history");
+        String json = it.getStringExtra("voice_result_json");
+        it.removeExtra("voice_result_json");
+        final VoiceQsoResult r = VoiceQsoResult.fromJson(json);
+        if (r == null) return;
+        selectPage(PAGE_LOG, false);
+        if (logPanel != null) {
+            logPanel.post(new Runnable() {
+                public void run() {
+                    if (logPanel != null) logPanel.applyVoiceResultFromHistory(r);
+                }
+            });
+        }
+        android.widget.Toast.makeText(this, "已从识别记录填入表单，请核对后保存", android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    void handleStatsFilterIntent(Intent it) {
+        if (it == null || !it.getBooleanExtra("from_stats_filter", false)) return;
+        it.removeExtra("from_stats_filter");
+        int tab = it.getIntExtra("sf_type", 1) == 0 ? 0 : 1;
+        String band = it.getStringExtra("sf_band");
+        String mode = it.getStringExtra("sf_mode");
+        int status = it.getIntExtra("sf_status", -1);
+        if (status < -1 || status > 2) status = -1;
+        fBand = band != null ? band : "";
+        fMode = mode != null ? mode : "";
+        fCategory = "";
+        fStatus = tab == 1 ? status : -1;
+        fSort = 0;
+        saveFilters();
+        query = "";
+        if (search != null && search.getText().length() > 0) {
+            search.setText("");
+        }
+        if (selecting) {
+            selecting = false;
+            selectedIds.clear();
+            refreshSelectBar();
+        }
+        selectPage(tab, false);
+        pageCache.clear();
+        updateChips();
+        reload(0, 0);
+    }
+
+    @Override
+    protected void onPause() {
+        CallsignKeyboardController.hide(this);
+        if (logPanel != null) logPanel.cancelVoiceForHostPause();
+        super.onPause();
+    }
+
+    @Override
     protected void onResume() {
         requestDockBlur(true);
         super.onResume();
+        if (panel != null) panel.refreshVoiceHistoryRowCount();
         // 从详情/编辑/外部返回时列表数据可能已变化，先清空预取快照缓存，杜绝切 Tab 瞬间闪出旧卡片
         pageCache.clear();
+        if (page == PAGE_LOG && logPanel != null) {
+            logPanel.syncDefaultsFromSettingsIfClean();
+            logPanel.refreshData(false);
+            logPanel.post(new Runnable() {
+                public void run() {
+                    CallsignKeyboardController.onHostResume(MainActivity.this);
+                }
+            });
+            return;
+        }
+        CallsignKeyboardController.onHostResume(this);
         if (db == null || (page != 0 && page != 1)) return;
         saveScroll();
         reload(memFirst[currentType], memTop[currentType]);
@@ -2826,27 +3177,95 @@ public class MainActivity extends BasePage {
         return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date(ms));
     }
 
+    /**
+     * 重绘版底部 Dock 矢量图标（24dp 标准矢量坐标系精算几何）：
+     * - 来卡 IN：电波邮戳明信片（圆角卡片 + 右上邮票徽章 + 圆头地址线 + 电波签名微波）；
+     * - 去卡 OUT：流线纸飞机（几何验算无自相交，选中实色填充 + 反白折脊 + 翼面光影 + 尾迹前冲微动效）；
+     * - 设置 GEAR：极坐标 32 顶点 + 二次贝塞尔切角精密圆角八齿齿轮（每次激活如调台旋钮顺滑旋转 45°，恰为一个齿距周期，归位零残差）。
+     * 全生命周期管理 Animator，detach 时完整回收，不泄漏不残留。
+     */
     private static class NavIcon extends View {
         static final int IN = 0;
         static final int OUT = 1;
-        static final int GEAR = 2;
+        static final int LOG = 2;
+        static final int GEAR = 3;
+
         private final int kind;
         private int color;
         private int targetColor;
+        private boolean dark;
+        private boolean active;
+        private float fillProgress;
+        private float flyOffset;
+        private float gearAngle;
+        private float cardOffsetY;
+        private float cardPulseAmt;
+        private float trailPulseAmt;
+        private float logScanProgress = 1f;
+        private float logPulseAmt;
+        private float logScaleOffset;
         private android.animation.ValueAnimator colorAnim;
+        private android.animation.ValueAnimator fillAnim;
+        private android.animation.ValueAnimator gearAnim;
+        private android.animation.ValueAnimator waveAnim;
+        private android.animation.ValueAnimator flyAnim;
+        private android.animation.ValueAnimator logAnim;
+
         private final Paint strokeP = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint dotP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fillP = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
+        private final Path planeBody = new Path();
+        private final Path gearPath;
+        private final Path logWavePath = new Path();
+        private final float logWaveLen;
 
         NavIcon(Context c, int kind, int color) {
             super(c);
             this.kind = kind;
             this.color = color;
             this.targetColor = color;
+            this.dark = new Palette(c).dark;
             strokeP.setStyle(Paint.Style.STROKE);
             strokeP.setStrokeCap(Paint.Cap.ROUND);
             strokeP.setStrokeJoin(Paint.Join.ROUND);
-            dotP.setStyle(Paint.Style.FILL);
+            fillP.setStyle(Paint.Style.FILL);
+            fillP.setStrokeCap(Paint.Cap.ROUND);
+            fillP.setStrokeJoin(Paint.Join.ROUND);
+
+            // 纸飞机主体闭合轮廓（外轮廓 C 为尾部内凹折点，绝不在几何上自相交）
+            planeBody.reset();
+            planeBody.moveTo(21.0f, 3.0f);   // A 机头（45° 右上）
+            planeBody.lineTo(3.2f, 10.6f);   // B 左翼尖
+            planeBody.lineTo(10.8f, 13.8f);  // C 尾部内凹折角
+            planeBody.lineTo(13.0f, 20.8f);  // D 下翼尖
+            planeBody.close();
+
+            gearPath = buildRoundedGear(12f, 12f, 10.0f, 7.5f, 8, 11.8f, 18.6f, 0.7f, -90f);
+
+            // 日志本 CW 电码脉冲波形（「· · –」点划节奏，圆头圆角折线，与来卡正弦微波彻底区分）
+            logWavePath.moveTo(5.2f, 16.5f);
+            logWavePath.lineTo(7.1f, 16.5f);
+            logWavePath.lineTo(7.1f, 12.6f);
+            logWavePath.lineTo(9.1f, 12.6f);
+            logWavePath.lineTo(9.1f, 16.5f);
+            logWavePath.lineTo(10.5f, 16.5f);
+            logWavePath.lineTo(10.5f, 12.6f);
+            logWavePath.lineTo(12.5f, 12.6f);
+            logWavePath.lineTo(12.5f, 16.5f);
+            logWavePath.lineTo(14.0f, 16.5f);
+            logWavePath.lineTo(14.0f, 12.6f);
+            logWavePath.lineTo(18.1f, 12.6f);
+            logWavePath.lineTo(18.1f, 16.5f);
+            logWavePath.lineTo(18.9f, 16.5f);
+            android.graphics.PathMeasure pm = new android.graphics.PathMeasure(logWavePath, false);
+            logWaveLen = Math.max(1f, pm.getLength());
+        }
+
+        void setDark(boolean d) {
+            if (dark != d) {
+                dark = d;
+                invalidate();
+            }
         }
 
         void setIconColor(int c) {
@@ -2863,7 +3282,7 @@ public class MainActivity extends BasePage {
             }
             final int from = color;
             colorAnim = android.animation.ValueAnimator.ofFloat(0f, 1f);
-            colorAnim.setDuration(200);
+            colorAnim.setDuration(220);
             colorAnim.setInterpolator(Motion.EASE_OUT);
             colorAnim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
                 private final android.animation.ArgbEvaluator ae = new android.animation.ArgbEvaluator();
@@ -2876,11 +3295,343 @@ public class MainActivity extends BasePage {
             colorAnim.start();
         }
 
+        /**
+         * 三枚图标专属微动画（切入对应页且动画开启时触发，播完精确归零静止构图）：
+         * - 来卡 IN：收卡下落阻尼回弹（-2.4 → 0，轻微过冲回落）+ 邮票盖章顿感 + 底部电波振幅脉冲；
+         * - 去卡 OUT：蓄力后仰 → 45° 掷出冲刺（位移放大至 1.5dp 对角）→ 弹性回位 + 尾迹拉长加亮流光；
+         * - 设置 GEAR：顺时针顺滑旋转 45°（8 齿整周期），如调台旋钮转一格。
+         */
+        void setActiveState(boolean on, boolean animate) {
+            boolean becameActive = on && !active;
+            active = on;
+            float target = on ? 1f : 0f;
+            if (fillAnim != null) {
+                fillAnim.cancel();
+                fillAnim = null;
+            }
+            if (gearAnim != null) {
+                gearAnim.cancel();
+                gearAnim = null;
+            }
+            if (waveAnim != null) {
+                waveAnim.cancel();
+                waveAnim = null;
+            }
+            if (flyAnim != null) {
+                flyAnim.cancel();
+                flyAnim = null;
+            }
+            if (logAnim != null) {
+                logAnim.cancel();
+                logAnim = null;
+            }
+            boolean canAnim = animate && Motion.animationsEnabled(getContext());
+            if (!canAnim) {
+                fillProgress = target;
+                gearAngle = 0f;
+                cardOffsetY = 0f;
+                cardPulseAmt = 0f;
+                flyOffset = 0f;
+                trailPulseAmt = 0f;
+                logScanProgress = 1f;
+                logPulseAmt = 0f;
+                logScaleOffset = 0f;
+                invalidate();
+                return;
+            }
+
+            // 面性填充平滑过渡（只负责填充比例，不混入位移避免微动作结束后停在不居中位置）
+            final float from = fillProgress;
+            fillAnim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+            fillAnim.setDuration(300);
+            fillAnim.setInterpolator(Motion.EASE_OUT);
+            fillAnim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(android.animation.ValueAnimator animation) {
+                    float t = animation.getAnimatedFraction();
+                    fillProgress = from + (target - from) * t;
+                    invalidate();
+                }
+            });
+            fillAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(android.animation.Animator animation) {
+                    if (fillAnim == animation) {
+                        fillProgress = target;
+                        fillAnim = null;
+                        invalidate();
+                    }
+                }
+            });
+            fillAnim.start();
+
+            // 来卡专属：收卡落章 + 电波脉冲
+            if (kind == IN && becameActive) {
+                cardOffsetY = cardDropCurve(0f);
+                waveAnim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+                waveAnim.setDuration(480);
+                waveAnim.setInterpolator(new android.view.animation.LinearInterpolator());
+                waveAnim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                    @Override
+                    public void onAnimationUpdate(android.animation.ValueAnimator animation) {
+                        float t = animation.getAnimatedFraction();
+                        cardOffsetY = cardDropCurve(t);
+                        cardPulseAmt = cardPulseCurve(t);
+                        invalidate();
+                    }
+                });
+                waveAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+                    @Override
+                    public void onAnimationEnd(android.animation.Animator animation) {
+                        if (waveAnim == animation) {
+                            cardOffsetY = 0f;
+                            cardPulseAmt = 0f;
+                            waveAnim = null;
+                            invalidate();
+                        }
+                    }
+                });
+                waveAnim.start();
+            }
+
+            // 去卡专属：蓄力掷出 + 尾迹流光
+            if (kind == OUT && becameActive) {
+                flyOffset = planeLaunchCurve(0f);
+                trailPulseAmt = 0f;
+                flyAnim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+                flyAnim.setDuration(540);
+                flyAnim.setInterpolator(new android.view.animation.LinearInterpolator());
+                flyAnim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                    @Override
+                    public void onAnimationUpdate(android.animation.ValueAnimator animation) {
+                        float t = animation.getAnimatedFraction();
+                        flyOffset = planeLaunchCurve(t);
+                        trailPulseAmt = planeTrailCurve(t);
+                        invalidate();
+                    }
+                });
+                flyAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+                    @Override
+                    public void onAnimationEnd(android.animation.Animator animation) {
+                        if (flyAnim == animation) {
+                            flyOffset = 0f;
+                            trailPulseAmt = 0f;
+                            flyAnim = null;
+                            invalidate();
+                        }
+                    }
+                });
+                flyAnim.start();
+            }
+
+            // 通联 LOG 专属：日志本轻落回弹 → 电键光标沿 CW 电码波形从左向右实时描线点亮 → 收笔电波脉冲归零
+            if (kind == LOG && becameActive) {
+                logScanProgress = 0f;
+                logPulseAmt = 0f;
+                logScaleOffset = -0.05f;
+                logAnim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+                logAnim.setDuration(560);
+                logAnim.setInterpolator(new android.view.animation.LinearInterpolator());
+                logAnim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                    @Override
+                    public void onAnimationUpdate(android.animation.ValueAnimator animation) {
+                        float t = animation.getAnimatedFraction();
+                        if (t < 0.28f) {
+                            float u = t / 0.28f;
+                            logScaleOffset = -0.05f * (float) Math.sin(Math.PI * u);
+                        } else {
+                            logScaleOffset = 0f;
+                        }
+                        if (t < 0.68f) {
+                            float u = t / 0.68f;
+                            logScanProgress = 1f - (1f - u) * (1f - u);
+                            logPulseAmt = 0f;
+                        } else {
+                            logScanProgress = 1f;
+                            logPulseAmt = (float) Math.sin(Math.PI * ((t - 0.68f) / 0.32f));
+                        }
+                        invalidate();
+                    }
+                });
+                logAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+                    @Override
+                    public void onAnimationEnd(android.animation.Animator animation) {
+                        if (logAnim == animation) {
+                            logScanProgress = 1f;
+                            logPulseAmt = 0f;
+                            logScaleOffset = 0f;
+                            logAnim = null;
+                            invalidate();
+                        }
+                    }
+                });
+                logAnim.start();
+            }
+
+            if (kind == GEAR && becameActive) {
+                // 旋转 45°（8 齿整周期），结束后归零完全重合无残差，像调台旋钮轻轻转一格
+                gearAngle = 0f;
+                gearAnim = android.animation.ValueAnimator.ofFloat(0f, 45f);
+                gearAnim.setDuration(420);
+                gearAnim.setInterpolator(Motion.EASE_OUT);
+                gearAnim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                    @Override
+                    public void onAnimationUpdate(android.animation.ValueAnimator animation) {
+                        gearAngle = (Float) animation.getAnimatedValue();
+                        invalidate();
+                    }
+                });
+                gearAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+                    @Override
+                    public void onAnimationEnd(android.animation.Animator animation) {
+                        if (gearAnim == animation) {
+                            gearAngle = 0f;
+                            gearAnim = null;
+                            invalidate();
+                        }
+                    }
+                });
+                gearAnim.start();
+            }
+        }
+
+        /** 来卡下落曲线：起点精确 -2.4 单位（上方 2.4dp 落位），阻尼振荡一次轻顿后收敛至 0。 */
+        static float cardDropCurve(float t) {
+            if (t <= 0f) return -2.4f;
+            if (t >= 1f) return 0f;
+            return -2.4f * (float) Math.exp(-6.5 * t) * (float) Math.cos(10.5 * t);
+        }
+
+        /** 来卡盖章与电波脉冲包络：0 → 1 → 0 平滑正弦，起止严格为 0。 */
+        static float cardPulseCurve(float t) {
+            if (t <= 0f || t >= 1f) return 0f;
+            return (float) Math.sin(Math.PI * t);
+        }
+
+        /**
+         * 去卡发射曲线：0 → 蓄力至 -0.55（0~20%）→ 冲刺至 +1.0（20~52%，easeOutCubic）→ 弹性收敛回 0（52~100%）。
+         * 各分段连接处数值连续，终点精确归 0，纸飞机回到正中最美构图。
+         */
+        static float planeLaunchCurve(float t) {
+            if (t <= 0f) return 0f;
+            if (t >= 1f) return 0f;
+            if (t < 0.20f) {
+                float u = t / 0.20f;
+                return -0.55f * (0.5f - 0.5f * (float) Math.cos(Math.PI * u));
+            }
+            if (t < 0.52f) {
+                float u = (t - 0.20f) / 0.32f;
+                float e = 1f - (1f - u) * (1f - u) * (1f - u);
+                return -0.55f + 1.55f * e;
+            }
+            float u = (t - 0.52f) / 0.48f;
+            return 1.0f * (float) Math.exp(-4.5 * u) * (float) Math.cos(8.0 * u);
+        }
+
+        /** 去卡尾迹流光包络：0 → 1 → 0（峰值对准冲刺段）。 */
+        static float planeTrailCurve(float t) {
+            if (t <= 0f || t >= 1f) return 0f;
+            return (float) Math.sin(Math.PI * Math.pow(t, 0.72));
+        }
+
+        private static int scaleAlpha(int c, float alphaFactor) {
+            float f = Math.max(0f, Math.min(1f, alphaFactor));
+            int a = Math.round(Color.alpha(c) * f);
+            return Color.argb(a, Color.red(c), Color.green(c), Color.blue(c));
+        }
+
+        private static int lerpColor(int c1, int c2, float t) {
+            float k = Math.max(0f, Math.min(1f, t));
+            int a = Math.round(Color.alpha(c1) + (Color.alpha(c2) - Color.alpha(c1)) * k);
+            int r = Math.round(Color.red(c1) + (Color.red(c2) - Color.red(c1)) * k);
+            int g = Math.round(Color.green(c1) + (Color.green(c2) - Color.green(c1)) * k);
+            int b = Math.round(Color.blue(c1) + (Color.blue(c2) - Color.blue(c1)) * k);
+            return Color.argb(a, r, g, b);
+        }
+
+        /**
+         * 生成圆角齿轮外轮廓：每齿 4 个极坐标顶点（齿根左、齿顶左、齿顶右、齿根右），
+         * 对全部 32 个顶点做切角圆角（quadTo 二次贝塞尔），齿顶圆润、齿根饱满，无毛刺无尖角。
+         */
+        private static Path buildRoundedGear(float cx, float cy, float rOut, float rRoot,
+                                             int teeth, float halfTopDeg, float halfRootDeg,
+                                             float cornerRadius, float startAngleDeg) {
+            int n = teeth * 4;
+            float[] px = new float[n];
+            float[] py = new float[n];
+            float step = 360f / teeth;
+            for (int i = 0; i < teeth; i++) {
+                float cDeg = startAngleDeg + i * step;
+                float[] angles = {cDeg - halfRootDeg, cDeg - halfTopDeg, cDeg + halfTopDeg, cDeg + halfRootDeg};
+                float[] radii = {rRoot, rOut, rOut, rRoot};
+                for (int j = 0; j < 4; j++) {
+                    double rad = Math.toRadians(angles[j]);
+                    px[i * 4 + j] = (float) (cx + radii[j] * Math.cos(rad));
+                    py[i * 4 + j] = (float) (cy + radii[j] * Math.sin(rad));
+                }
+            }
+            float[][] inA = new float[n][2];
+            float[][] inB = new float[n][2];
+            for (int i = 0; i < n; i++) {
+                int ip = (i + n - 1) % n;
+                int in = (i + 1) % n;
+                float vx = px[i], vy = py[i];
+                float dx1 = px[ip] - vx, dy1 = py[ip] - vy;
+                float dx2 = px[in] - vx, dy2 = py[in] - vy;
+                float l1 = (float) Math.hypot(dx1, dy1);
+                float l2 = (float) Math.hypot(dx2, dy2);
+                float back = Math.min(cornerRadius, Math.min(l1, l2) * 0.42f);
+                if (l1 > 1e-4f) {
+                    inA[i][0] = vx + dx1 / l1 * back;
+                    inA[i][1] = vy + dy1 / l1 * back;
+                } else {
+                    inA[i][0] = vx;
+                    inA[i][1] = vy;
+                }
+                if (l2 > 1e-4f) {
+                    inB[i][0] = vx + dx2 / l2 * back;
+                    inB[i][1] = vy + dy2 / l2 * back;
+                } else {
+                    inB[i][0] = vx;
+                    inB[i][1] = vy;
+                }
+            }
+            Path p = new Path();
+            p.moveTo(inA[0][0], inA[0][1]);
+            for (int i = 0; i < n; i++) {
+                int in = (i + 1) % n;
+                p.quadTo(px[i], py[i], inB[i][0], inB[i][1]);
+                p.lineTo(inA[in][0], inA[in][1]);
+            }
+            p.close();
+            return p;
+        }
+
         @Override
         protected void onDetachedFromWindow() {
             if (colorAnim != null) {
                 colorAnim.cancel();
                 colorAnim = null;
+            }
+            if (fillAnim != null) {
+                fillAnim.cancel();
+                fillAnim = null;
+            }
+            if (gearAnim != null) {
+                gearAnim.cancel();
+                gearAnim = null;
+            }
+            if (waveAnim != null) {
+                waveAnim.cancel();
+                waveAnim = null;
+            }
+            if (flyAnim != null) {
+                flyAnim.cancel();
+                flyAnim = null;
+            }
+            if (logAnim != null) {
+                logAnim.cancel();
+                logAnim = null;
             }
             super.onDetachedFromWindow();
         }
@@ -2889,42 +3640,258 @@ public class MainActivity extends BasePage {
         protected void onDraw(Canvas cv) {
             float w = getWidth();
             float h = getHeight();
-            float s = Math.min(w, h);
-            float cx = w / 2f;
-            float cy = h / 2f;
-            float r = s * 0.34f;
-            strokeP.setStrokeWidth(s * 0.078f);
+            if (w <= 0f || h <= 0f) return;
+            float s = Math.min(w, h) / 24f;
+            int save0 = cv.save();
+            cv.translate(w / 2f - 12f * s, h / 2f - 12f * s);
+            cv.scale(s, s);
+
             strokeP.setColor(color);
-            dotP.setColor(color);
+            strokeP.setStrokeWidth(1.75f);
+
             if (kind == IN) {
-                path.reset();
-                path.moveTo(cx - r * 1.05f, cy + r * 0.4f);
-                path.lineTo(cx - r * 0.6f, cy + r * 1.05f);
-                path.lineTo(cx + r * 0.6f, cy + r * 1.05f);
-                path.lineTo(cx + r * 1.05f, cy + r * 0.4f);
-                cv.drawPath(path, strokeP);
-                cv.drawLine(cx, cy - r * 1.2f, cx, cy + r * 0.15f, strokeP);
-                cv.drawLine(cx - r * 0.42f, cy - r * 0.28f, cx, cy + r * 0.15f, strokeP);
-                cv.drawLine(cx + r * 0.42f, cy - r * 0.28f, cx, cy + r * 0.15f, strokeP);
+                drawIncomingCard(cv);
             } else if (kind == OUT) {
-                path.reset();
-                path.moveTo(cx - r * 1.1f, cy - r * 0.4f);
-                path.lineTo(cx + r * 1.2f, cy - r * 1.1f);
-                path.lineTo(cx + r * 0.3f, cy + r * 1.1f);
-                path.lineTo(cx - r * 0.35f, cy + r * 0.3f);
-                path.close();
-                cv.drawPath(path, strokeP);
-                cv.drawLine(cx - r * 0.35f, cy + r * 0.3f, cx + r * 1.2f, cy - r * 1.1f, strokeP);
+                drawOutgoingPlane(cv);
+            } else if (kind == LOG) {
+                drawSignalLogbook(cv);
             } else {
-                float x0 = cx - r * 1.1f;
-                float x1 = cx + r * 1.1f;
-                cv.drawLine(x0, cy - r * 0.68f, x1, cy - r * 0.68f, strokeP);
-                cv.drawLine(x0, cy, x1, cy, strokeP);
-                cv.drawLine(x0, cy + r * 0.68f, x1, cy + r * 0.68f, strokeP);
-                cv.drawCircle(cx + r * 0.3f, cy - r * 0.68f, s * 0.072f, dotP);
-                cv.drawCircle(cx - r * 0.4f, cy, s * 0.072f, dotP);
-                cv.drawCircle(cx + r * 0.55f, cy + r * 0.68f, s * 0.072f, dotP);
+                drawSettingsGear(cv);
             }
+            cv.restoreToCount(save0);
+        }
+
+        private void drawIncomingCard(Canvas cv) {
+            int cardSave = cv.save();
+            if (Math.abs(cardOffsetY) > 0.001f) {
+                cv.translate(0f, cardOffsetY);
+            }
+            // 主卡圆角外框：20 × 17.2，居中饱满
+            android.graphics.RectF cardRect = new android.graphics.RectF(2.0f, 3.4f, 22.0f, 20.6f);
+            float fillAlpha = (dark ? 0.24f : 0.15f) * fillProgress;
+            if (fillAlpha > 0.002f) {
+                fillP.setColor(Color.argb(Math.round(fillAlpha * 255f),
+                        Color.red(color), Color.green(color), Color.blue(color)));
+                cv.drawRoundRect(cardRect, 3.4f, 3.4f, fillP);
+            }
+            strokeP.setStrokeWidth(1.75f);
+            strokeP.setColor(color);
+            path.reset();
+            path.addRoundRect(cardRect, 3.4f, 3.4f, Path.Direction.CW);
+            cv.drawPath(path, strokeP);
+
+            // 右上圆角邮票：盖章顿感缩放（围绕邮票中心），选中时柔和主色淡蓝底 + 主色实心圆心
+            int stampSave = cv.save();
+            if (Math.abs(cardPulseAmt) > 0.001f) {
+                float stScale = 1f + 0.22f * cardPulseAmt;
+                cv.scale(stScale, stScale, 17.95f, 7.65f);
+            }
+            android.graphics.RectF stamp = new android.graphics.RectF(15.9f, 5.6f, 20.0f, 9.7f);
+            if (fillProgress > 0.001f) {
+                float sa = (dark ? 0.32f : 0.25f) * fillProgress;
+                fillP.setColor(Color.argb(Math.round(sa * 255f),
+                        Color.red(color), Color.green(color), Color.blue(color)));
+                cv.drawRoundRect(stamp, 1.0f, 1.0f, fillP);
+            }
+            strokeP.setStrokeWidth(1.45f);
+            strokeP.setColor(color);
+            path.reset();
+            path.addRoundRect(stamp, 1.0f, 1.0f, Path.Direction.CW);
+            cv.drawPath(path, strokeP);
+
+            // 邮票中心圆点：始终为清晰的主题色实心圆心
+            fillP.setColor(color);
+            cv.drawCircle(17.95f, 7.65f, 1.05f, fillP);
+            cv.restoreToCount(stampSave);
+
+            // 左侧收信地址横线（外框 1.75，内部 1.62 精致收细，长短阶梯递减）
+            strokeP.setStrokeWidth(1.62f);
+            strokeP.setColor(color);
+            path.reset();
+            path.moveTo(4.6f, 9.2f);
+            path.lineTo(13.4f, 9.2f);
+            cv.drawPath(path, strokeP);
+            path.reset();
+            path.moveTo(4.6f, 12.8f);
+            path.lineTo(12.3f, 12.8f);
+            cv.drawPath(path, strokeP);
+
+            // 底部 QSL 电波签名微波纹：两端水平切线、两段严格镜像对称（一峰一谷，无多余尾钩）
+            strokeP.setStrokeWidth(1.58f);
+            path.reset();
+            path.moveTo(4.6f, 16.3f);
+            path.cubicTo(5.733f, 15.15f, 6.867f, 15.15f, 8.0f, 16.3f);
+            path.cubicTo(9.133f, 17.45f, 10.267f, 17.45f, 11.4f, 16.3f);
+            if (cardPulseAmt > 0.001f) {
+                int waveSave = cv.save();
+                // 振幅轻轻冲高（最大 1.75 倍）并横向微舒展（最大 1.12 倍），围绕电波中心对称脉动
+                cv.scale(1f + 0.12f * cardPulseAmt, 1f + 0.75f * cardPulseAmt, 8.0f, 16.3f);
+                cv.drawPath(path, strokeP);
+                cv.restoreToCount(waveSave);
+            } else {
+                cv.drawPath(path, strokeP);
+            }
+            cv.restoreToCount(cardSave);
+        }
+
+        private void drawOutgoingPlane(Canvas cv) {
+            // 左下电波寄出尾迹：发射瞬间向后拖长、加粗提亮，营造飞机向前冲出去的相对速度感
+            float trailAlpha = Math.min(1f, 0.55f + 0.35f * fillProgress + 0.45f * trailPulseAmt);
+            strokeP.setColor(scaleAlpha(color, trailAlpha));
+            strokeP.setStrokeWidth(1.6f + 0.3f * trailPulseAmt);
+            float back = 0.85f * trailPulseAmt;
+            path.reset();
+            path.reset();
+            path.moveTo(3.2f - back * 0.72f, 16.6f + back * 0.72f);
+            path.lineTo(5.4f, 14.4f);
+            path.moveTo(5.9f - back * 0.72f, 20.4f + back * 0.72f);
+            path.lineTo(8.1f, 18.2f);
+            cv.drawPath(path, strokeP);
+
+            int save = cv.save();
+            // 冲刺位移：flyOffset 峰值 +1.0 时沿 45° 前冲 (1.5, -1.5) 单位，机头最远 (22.5, 1.5) 严格不越画布
+            cv.translate(flyOffset * 1.5f, -flyOffset * 1.5f);
+
+            // 选中时：整枚纸飞机实色填充，形成精致立体徽章
+            if (fillProgress > 0.001f) {
+                float a = 0.95f * fillProgress;
+                fillP.setColor(Color.argb(Math.round(a * 255f),
+                        Color.red(color), Color.green(color), Color.blue(color)));
+                cv.drawPath(planeBody, fillP);
+            }
+            // 选中时右侧机身翼片柔和阴影层（先铺在折脊线下方，保证折面折痕干净明亮）
+            if (fillProgress > 0.02f) {
+                fillP.setColor(Color.argb(Math.round(0.15f * fillProgress * 255f), 0, 24, 60));
+                path.reset();
+                path.moveTo(10.8f, 13.8f);
+                path.lineTo(21.0f, 3.0f);
+                path.lineTo(13.0f, 20.8f);
+                path.close();
+                cv.drawPath(path, fillP);
+            }
+
+            strokeP.setColor(color);
+            strokeP.setStrokeWidth(1.75f);
+            cv.drawPath(planeBody, strokeP);
+
+            // 机身内部折脊线：两端按安全边距内缩（绝不顶到机头顶点冒白尖），选中后反白勾勒折面
+            int creaseColor = lerpColor(color, 0xFFFFFFFF, Math.max(0f, (fillProgress - 0.35f) / 0.65f));
+            strokeP.setColor(creaseColor);
+            strokeP.setStrokeWidth(1.52f - 0.1f * fillProgress);
+            path.reset();
+            path.moveTo(11.45f, 13.12f);
+            path.lineTo(19.82f, 4.25f);
+            cv.drawPath(path, strokeP);
+            cv.restoreToCount(save);
+        }
+
+        /** 通联 LOG：双活页环日志本 + CW 电码脉冲波形 + 电键光标扫描描线点亮。 */
+        private void drawSignalLogbook(Canvas cv) {
+            int saveBook = cv.save();
+            if (Math.abs(logScaleOffset) > 0.0005f) {
+                float sc = 1f + logScaleOffset;
+                cv.scale(sc, sc, 12f, 12f);
+            }
+
+            // 顶部两枚精致圆头活页装订环（实心小胶囊，绘制在封面下层形成穿插立体感）
+            fillP.setColor(scaleAlpha(color, 0.88f));
+            cv.drawRoundRect(new android.graphics.RectF(7.0f, 1.7f, 9.0f, 6.0f), 1.05f, 1.05f, fillP);
+            cv.drawRoundRect(new android.graphics.RectF(15.0f, 1.7f, 17.0f, 6.0f), 1.05f, 1.05f, fillP);
+
+            // 日志本封面圆角外框
+            android.graphics.RectF book = new android.graphics.RectF(3.5f, 4.1f, 20.5f, 21.5f);
+            float fillAlpha = (dark ? 0.25f : 0.17f) * fillProgress;
+            if (fillAlpha > 0.002f) {
+                fillP.setColor(Color.argb(Math.round(fillAlpha * 255f),
+                        Color.red(color), Color.green(color), Color.blue(color)));
+                cv.drawRoundRect(book, 2.9f, 2.9f, fillP);
+            }
+            strokeP.setStrokeWidth(1.75f);
+            strokeP.setColor(color);
+            path.reset();
+            path.addRoundRect(book, 2.9f, 2.9f, Path.Direction.CW);
+            cv.drawPath(path, strokeP);
+
+            // 页眉标签横线与分隔细线（日志手账版式感）
+            strokeP.setStrokeWidth(1.45f);
+            strokeP.setColor(scaleAlpha(color, 0.85f));
+            cv.drawLine(5.7f, 6.45f, 9.7f, 6.45f, strokeP);
+            strokeP.setStrokeWidth(1.15f);
+            strokeP.setColor(scaleAlpha(color, 0.34f));
+            cv.drawLine(3.9f, 8.75f, 20.1f, 8.75f, strokeP);
+
+            // CW 电码波形主体：扫描中显示淡色底纹 + 已扫描亮段 + 电键光点；静止态全量高亮显示
+            if (logScanProgress >= 0.999f) {
+                int waveSave = cv.save();
+                if (logPulseAmt > 0.001f) {
+                    float ws = 1f + 0.07f * logPulseAmt;
+                    cv.scale(ws, ws, 12f, 14.6f);
+                }
+                strokeP.setStrokeWidth(1.68f + 0.15f * logPulseAmt);
+                strokeP.setColor(color);
+                cv.drawPath(logWavePath, strokeP);
+                cv.restoreToCount(waveSave);
+            } else {
+                // 未扫到的部分：低透明度底纹，预示波形走向
+                strokeP.setStrokeWidth(1.58f);
+                strokeP.setColor(scaleAlpha(color, 0.26f));
+                cv.drawPath(logWavePath, strokeP);
+
+                // 已扫到的亮段：DashPathEffect 相位控制精确截取 [0, p*L]
+                float p = Math.max(0f, Math.min(1f, logScanProgress));
+                if (p > 0.005f) {
+                    android.graphics.DashPathEffect dpe = new android.graphics.DashPathEffect(
+                            new float[]{logWaveLen, logWaveLen}, logWaveLen * (1f - p));
+                    Paint scanP = new Paint(strokeP);
+                    scanP.setPathEffect(dpe);
+                    scanP.setStrokeWidth(1.72f);
+                    scanP.setColor(color);
+                    cv.drawPath(logWavePath, scanP);
+
+                    // 扫描前端电键光点（实心亮点 + 柔光外晕）
+                    android.graphics.PathMeasure pm = new android.graphics.PathMeasure(logWavePath, false);
+                    float[] pos = new float[2];
+                    if (pm.getPosTan(p * logWaveLen, pos, null)) {
+                        fillP.setColor(scaleAlpha(color, 0.22f));
+                        cv.drawCircle(pos[0], pos[1], 2.65f, fillP);
+                        fillP.setColor(color);
+                        cv.drawCircle(pos[0], pos[1], 1.18f, fillP);
+                    }
+                }
+            }
+
+            // 底部「已记录」横线（后半段浮现，静止态常显）
+            float footAlpha = logScanProgress >= 0.999f ? 0.78f : Math.max(0f, (logScanProgress - 0.45f) / 0.55f) * 0.78f;
+            if (footAlpha > 0.01f) {
+                strokeP.setStrokeWidth(1.5f);
+                strokeP.setColor(scaleAlpha(color, footAlpha));
+                cv.drawLine(5.2f, 19.35f, 10.8f, 19.35f, strokeP);
+            }
+            cv.restoreToCount(saveBook);
+        }
+
+        private void drawSettingsGear(Canvas cv) {
+            int save = cv.save();
+            if (Math.abs(gearAngle) > 0.01f) {
+                cv.rotate(gearAngle, 12f, 12f);
+            }
+            // 齿轮体：选中时柔和主色填充
+            if (fillProgress > 0.001f) {
+                float fa = (dark ? 0.26f : 0.17f) * fillProgress;
+                fillP.setColor(Color.argb(Math.round(fa * 255f),
+                        Color.red(color), Color.green(color), Color.blue(color)));
+                cv.drawPath(gearPath, fillP);
+            }
+            strokeP.setColor(color);
+            strokeP.setStrokeWidth(1.72f);
+            cv.drawPath(gearPath, strokeP);
+
+            // 中心调谐圆环：选中时线宽平滑加粗但保留清晰内孔（小尺寸下绝不糊成实心饼）
+            float ringStroke = 1.7f + 0.85f * fillProgress;
+            strokeP.setStrokeWidth(ringStroke);
+            strokeP.setColor(color);
+            cv.drawCircle(12f, 12f, 3.35f, strokeP);
+            cv.restoreToCount(save);
         }
     }
 

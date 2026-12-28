@@ -1,7 +1,173 @@
-# 内部测试包迭代记录（归档备查）
+# 内部测试包与日常迭代构建记录（归档备查）
 
-> 本文件仅归档 1.0.1 之后、2.0 正式版发布前的内部测试包构建记录（含调试签名、版本号临时保持与过程验证说明），不在 App 关于页展示。
-> 正式对外的更新日志见 `CHANGELOG.md`；所有内部测试迭代的实质功能与修复均已合并进 `[2.0]` 正式版日志。
+> 本文件完整归档 1.0.1 之后的内部调试签名构建与日常迭代过程记录（含版本号临时保持不变、固定调试签名与过程验证说明），不在 App 关于页展示。
+> 正式对外的更新日志见 `CHANGELOG.md`：2.0 正式版发布前的内部构建记录已合并进 `[2.0]` 正式版；2.0 之后至 2.3 之前的 15 个日常迭代（`测试版 20261227-17` 至 `测试版 20261228-31`，对应序号 17–31）的全部实质功能与修复已于 2026-12-28 合并进 `[2.3]` 正式版（versionName 2.3 / versionCode 50，正式签名），下方过程记录原样保留备查。
+
+## 测试包 20261228-31（2.0 后日常迭代 · 序号 31）
+
+- **交付文件**：`QSL卡片记录-测试版-2.0-20261228-31.apk`（固定调试签名 `keystore/debug.keystore`，可覆盖安装，历史数据保留）。
+- **需求来源**：王总提出「1. 正常启动多选后返回应当是退出多选功能，而应用中为直接退出应用；2. 查看卡片大图详情增加图片目录的显示，以及在详情旁再加一个保存到相册按钮；3. 在关于页底部增加灰字内容 powered by laowangbenzun；4. 通联页部分动效缺失」。
+- **实现明细**：
+  1. 多选返回修复：`MainActivity.onBackPressed()` 最前面新增 `if (selecting)` 分支，依次收起内嵌键盘、清除 `search` 焦点、`hideKeyboardOnly()` 并调用现有 `exitSelect()`（清空 `selectedIds`、`refreshSelectBar()`、`refreshVisibleSelectionUi(false)`），随后 `return` 不再触发 `super.onBackPressed()`。
+  2. 大图详情与保存到相册：`ImageViewerActivity` 在 `文件名` 下新增「图片目录」与「相册目录」两行（`addInfoRow` 返回 value `TextView` 便于原地刷新）；右上角 `infoBtn` 左侧（`rightMargin=68dp`）新增玻璃胶囊「保存到相册」并接入 `playChromeEntrance` 错落掉落动画；详情弹窗按钮改为 Positive「保存到相册」（自定义 `OnClickListener` 不 dismiss 弹窗）+ Negative「关闭」。API 29+ 通过 `MediaStore`（`Pictures/QSL卡片` 目录，`IS_PENDING` 事务）原图字节流直写；API 24–28 回退 `ACTION_CREATE_DOCUMENT` SAF 另存并在 `onActivityResult` 中流拷贝。内置包内测试钩子 `testAlbumSaver` 便于测试验证保存链路及真实字节一致性。
+  3. 关于页署名：`AboutActivity` 在 `Changelog.ALL` 全部更新日志卡后追加 `tag="aboutPoweredBy"` 的居中灰字 `powered by laowangbenzun`（`p.sub`、12sp、alpha 0.85），保留原版本小字「语音速记可选联网」文案。
+  4. 通联动效补齐：`QsoLogPanel` 中 `saveBtn` 提为成员字段；`setAdvExpanded` 改为 `ValueAnimator` 平滑高度+alpha+translationY 过渡（`WRAP_CONTENT` 终态恢复、动画身份比对 + cancel 标志防连点覆盖、`testAnimatorScale=0` 立即终态）；`listView` 绑定 `Motion.bindGridItemMotion`；`selectMode` 选中项变化时 `Motion.pop` 与 `extraModeChip` 淡入；保存成功 `Motion.confirmPulse(saveBtn)` + `refreshData(true)`（列表 alpha 过渡 + 首条新 QSO 滑入淡入）；`clearBtn`/`resetTv` 加 `Motion.pressFeedback`；空状态出现淡入；`VoiceQsoController` 麦克风按钮仅在录音 `active` 状态翻转时 `Motion.pop`（去重不影响音量刷新）。
+- **测试与构建归档**：全量 JUnit + Robolectric 测试 **OK (216 tests)**（原 204 项全部回归通过，新增第 31 轮专项 `Round31UxMotionTest` 共 **12 项**：长按/enterSelect 与顶部「多选」按钮两条进入路径下的多选返回分层退出且绝不退出应用、退出多选后再次返回正常退出、搜索词与键盘叠加态保护、大图右上角保存按钮位于详情图标左侧且布局不重叠、详情弹窗「图片目录/相册目录」行与「保存到相册/关闭」双按钮、弹窗内与右上角两处入口保存真实路径回调且字节与原 PNG 逐字节一致、多图切 index 后保存当前对应原图、弹窗内保存不自动关弹窗并原地刷新「已保存至 Pictures/QSL卡片/...」目录提示、低版本 SAF `ACTION_CREATE_DOCUMENT` 分支与 Android 10+ MediaStore 分支路由隔离且不申请存储权限、文件名/MIME/父目录工具与异常清理、关于页 `powered by laowangbenzun` 为末尾最后子 View 且保留原「语音速记可选联网」版本小字、「详细」折叠区关闭动画立即终态/开启高度插值动画结束恢复 `WRAP_CONTENT`/快速连点取消竞态终态正确、列表已绑定 `Motion.bindGridItemMotion` 触摸微动效且保存新 QSO 入库并保留设备天线功率、模式切换（快捷模式与 `AM` 额外模式胶囊）显隐状态正确、空列表淡入状态正确、Manifest 仅 2 项权限与 `versionName=2.0`/`versionCode=49`/`Consent.VERSION=5` 守护）。产物 `QSL卡片记录-测试版-2.0-20261228-31.apk`（固定调试签名 `keystore/debug.keystore`），大小 **727,868 字节**（约 710.8 KB），APK SHA-256 `e4a9c7501c2ccbdf397f005986dd7197850cc51b1e4abe07b4b147c771da6abc`，签名证书 SHA-256 `60e4d4e4504f03f3aafd3e2853a91e669491e2420b9e2b88d4b7dcd813d45d0b`；已核验正式 APK 的 dex 包含全部新增文案与类逻辑且 **不含任何 `org/robolectric` 字节引用**，`aapt dump permissions` 仅 INTERNET + RECORD_AUDIO 两项。`versionName=2.0`、`versionCode=49`、`Consent.VERSION=5` 与 `Changelog` 中 2.0 正式版 18 条均未改动，本地 HEAD 仍为 `97b73a9`（未提交、未推送 GitHub）。
+- **铁律遵守**：`versionName=2.0`、`versionCode=49`、`AndroidManifest.xml` 仅 2 项权限不变；`Consent.VERSION=5` 不变（本轮无新增联网服务或隐私实质变更）；`Changelog.ALL` 中 2.0 正式版保持原 18 条不变；HEAD 保持 `97b73a9` 未 commit、未 push 到 GitHub。
+
+## 测试包 20261228-30（2.0 后日常迭代 · 序号 30）
+
+- **交付文件**：`QSL卡片记录-测试版-2.0-20261228-30.apk`（固定调试签名 `keystore/debug.keystore`，可覆盖安装，历史数据保留）。
+- **需求来源**：王总确认采用「方案 A（主页副标题一言签名）默认开启，并改隐私政策，只在每次应用启动时 get 一次」。
+- **实现明细**：
+  1. 新增 `HitokotoClient.java`：原生 `HttpURLConnection` GET + `org.json` 解析（零第三方库），固定 `c=i&c=k&c=d`（诗词/哲学/文学）、长度 `4~20`、`encode=json&charset=utf-8`；超时连接 3000ms / 读取 3500ms；支持 gzip、HTTP 4xx/5xx 抛 `HttpException`；解析时严格处理 `from_who: null`（`isNull` 判空，不产出 `"null"` 字符串）与换行折叠单行，HTTP 400 错误体因无 `hitokoto` 字段返回 null。
+  2. 新增 `HitokotoManager.java`：进程级 `sProcessFetchAttempted` 原子守卫保证每次应用启动最多一次 GET；本地私有 `hitokoto_cache` 持久化缓存最近一条网络句供冷启动秒显；失败静默回退缓存或 12 句本地精选诗词/电波寄语；点按副标题仅走本地句池换句不联网；监听器弱引用并在主线程回调，`MainActivity.onDestroy` 注销防泄漏。
+  3. 主页与设置联动：`MainActivity` 仅在 `Consent.hasAgreed` 为 true 后才执行 `initHitokotoSubtitle()`（未同意时仍照旧跳协议页并 `finish`），副标题单行 `ellipsize=END`，开启一言且有句子时显示一言，关闭时显示原四句固定文案并带淡入淡出切换；长按出处弹窗带「查看原句」（跳 `https://hitokoto.cn/?uuid=...`，捕获无浏览器异常）与「换一句本地寄语」。`SettingsPanel` 「启动与输入」卡新增 `toggleRow("主页一言签名", 默认 true)` 与说明文案，开关切换通过 `onDataChanged` 立即刷新主页副标题。
+  4. 隐私政策更新：`AgreementActivity` 更新日期改为 `2026年12月28日`，修改「一、服务说明」1/2 条、「二、数据与隐私」第 1 条（`INTERNET` 用途、启动一次 GET、不携带个人数据、IP 限流说明、缓存与关闭路径，改为「不使用上述语音功能且关闭主页一言签名时……不发起任何网络请求」）和第 7 条；`Consent.VERSION` 由 `4` 升至 `5`，老用户升级须重新同意协议后才进入主页触发一言请求。
+- **测试与构建归档**：全量 JUnit + Robolectric 测试 **OK (204 tests)**（原 196 项全部回归通过，新增第 30 轮专项 8 项：协议版本 5 与隐私文本、`from_who=null`/HTTP 400 错误体/换行折叠解析、本机回环 `HttpServer` 实测 `DefaultTransport` GET 与 400 抛错、启动一次 GET 与旋转/重建/点按零重复请求、未同意协议与关闭开关零联网双保险、长按出处弹窗与本地寄语弹窗、断网本地兜底与跨进程磁盘缓存、设置页开关持久化）；另加固 `HitokotoManager` 内部 `Consent.hasAgreed` 双保险，并以运行时是否存在 `org.robolectric.RuntimeEnvironment` 类确保测试 JVM 默认绝不向公网发起真实请求。产物 `QSL卡片记录-测试版-2.0-20261228-30.apk`（固定调试签名 `keystore/debug.keystore`），大小 **723,772 字节**（约 706.8 KB），APK SHA-256 `ab20a3f832b8726bd1a475f78dc71a6a5ec0b03c874ccd9c54a936e2f1984c59`，签名证书 SHA-256 `60e4d4e4504f03f3aafd3e2853a91e669491e2420b9e2b88d4b7dcd813d45d0b`；已用脚本核验正式 APK 包含 `HitokotoClient`/`HitokotoManager` 且 **不含任何 `org/robolectric` 类**（保证真机必走真实一言接口）。`versionName=2.0`、`versionCode=49`、两项权限保持不变，仅 `Consent.VERSION` 按隐私政策实质变更由 4 升至 5，本地 HEAD 仍为 `97b73a9`（未提交、未推送 GitHub）。
+- **铁律遵守**：`versionName=2.0`、`versionCode=49`、`AndroidManifest.xml` 仅 2 项权限不变；HEAD 保持 `97b73a9` 未提交、未推送 GitHub。
+
+## 测试包 20261228-29（2.0 后日常迭代 · 序号 29）
+- **文件名**：`QSL卡片记录-测试版-2.0-20261228-29.apk`；版本号保持 `2.0 (49)` 不变；固定 `keystore/debug.keystore` 调试签名；未 commit / push GitHub；权限白名单仍严格为 INTERNET + RECORD_AUDIO。
+- **需求来源**：王总提出「在通联里增加记录设备名称 天线名称 和功率。ai提示词记得同步更新」。
+- **技术盘点**：底层 `power`（`QslCard`/`QsoRecord`/`QsoItem`/`cards`/`qsos`/`card_qsos` 及 ADIF `TX_PWR`）原本已存在但藏在「详细」折叠区且语音链路未接入；`rig` 与 `antenna` 为全新全链路字段；第 26 轮临时塞进 `comment` 的设备型号本轮正式迁移归位到专属 `rig` 字段。
+- **改动清单**：
+  - 数据层：`QslCard`/`QsoRecord`/`QsoItem` 新增 `rig`/`antenna`（`power` 复用为纯数字字符串 W）并同步 `copy`/`toViewCard`/`fromCard`/`fromMainCard`；`QslDb` 版本 `10→11`，三表 `onCreate` 与 `onUpgrade`（新增通用 `addTextColumnToTableIfMissing`）补齐 `rig`、`antenna` 列并兜底 `power` 列，`values`/`qsoValues`/`extraValues` 与对应 `read` 方法全部读写新列。
+  - 备份与交换：`Backup` 三个 CSV 表头与行末尾追加 `rig,antenna`（解析器 `cell(row,col,name)` 按表头名取列，缺列自动返回 `""`，兼容旧备份）；`Adif` 导出 `MY_RIG`/`MY_ANTENNA`（与 `TX_PWR` 一起）、导入兼容 `RIG`/`ANTENNA` 别名；`AdifIO` 合卡明细导出继承主卡 `rig`/`antenna`。
+  - 语音与 AI：`VoiceQsoResult` 新增 `rig/antenna/power` 并接入 `copy`/`hasNonCommandFields`/`toJson`/`fromJson`；`RadioGearLexicon` 新增 `maskGearRegions` 在字符掩码上抹掉已识别型号防干扰呼号；`VoiceQsoParser` 新增 `P_POWER`/`P_ANT_*` 正则与 `extractPowerFromText`/`normalizePowerString`/`extractAntennaFromText`/`cleanAntennaName`/`parseWattsToNumberString`（范围 `0.05~5000W`），在步骤 5.5 提取并涂白功率、天线、型号区间，移除原 `comment` 拼型号逻辑；`AiVoiceEngine.buildSystemPrompt` 更新规则 9/10、新增规则 11（rig/antenna/power 细则）与原防幻觉顺延规则 12、JSON 模板加三键；`parseAndSanitizeContent` 增加 `rig`/`antenna`/`power` 清洗、备注去型号污染与原声本地兜底。
+  - UI 与联动：`QsoLogPanel` 主区新增常显三栏行（`功率 (W)`/`设备名称`/`天线名称`），折叠区改为两行两列加整行备注；保存保留并记忆默认设备/天线/功率；列表 `tvExtra` 展示三字段并设 `maxLines=2`；动作弹窗新增「查看完整通联参数」（`showQsoDetailDialog`）；编辑弹窗支持三字段编辑；`applyVoiceResult` 三字段填入蓝闪且不触发折叠蓝点；`openOutCardDraftFor` 传新草稿 extra。`Defaults` 新增 `rig`/`antenna`/`power` 存取；`SettingsPanel` 的 QSO 默认值卡新增三项设置并更新说明文案。`VoiceQsoController.buildResultSummary` 加入三字段摘要。`CardDetailActivity` 展示设备名称、天线名称；`EditCardActivity` 主表单新增 `etRig`/`etAntenna`、草稿/合并/保存/旋转状态恢复同步并新增 `EXTRA_DRAFT_RIG`/`EXTRA_DRAFT_ANTENNA`。
+- **测试与构建归档**：全量 JUnit + Robolectric 测试 **OK (196 tests)**（原 188 项全部回归通过，新增第 29 轮专项 7 项并更新第 26 轮型号归位断言与第 29 轮日志守护测试）；产物 `QSL卡片记录-测试版-2.0-20261228-29.apk`（固定调试签名 `keystore/debug.keystore` 可覆盖安装），大小 **715,580 字节**（约 698.8 KB），APK SHA-256 `90723534b90c1e1d84cbcbf2c2bc1b11d15207a6f01eaf93d1e84d5849f98b82`，签名证书 SHA-256 `60e4d4e4504f03f3aafd3e2853a91e669491e2420b9e2b88d4b7dcd813d45d0b`；`versionName=2.0`、`versionCode=49`、`Consent.VERSION=4`、两项权限保持不变，本地 HEAD 仍为 `97b73a9`（未提交、未推送 GitHub）。
+
+## 测试包 20261228-28（2.0 后日常迭代 · 序号 28）
+- **文件名**：`QSL卡片记录-测试版-2.0-20261228-28.apk`；版本号保持 `2.0 (49)` 不变；固定 `keystore/debug.keystore` 调试签名；未 commit / push GitHub；权限白名单仍严格为 INTERNET + RECORD_AUDIO。
+- **需求来源**：王总问「要不要开个低档思考？」，确认采用「三档思考开关（默认关闭思考）+ 记录 AI 思考过程」方案。
+- **官方参数核对**：DeepSeek 官方 Chat Completions 当前支持 `reasoning_effort`（`none/low/high/max`）与 `thinking.type`（`enabled/disabled`），开启思考用 `thinking.type="enabled"` + `reasoning_effort="low"/"high"`，返回思维链在 `message.reasoning_content`、最终回答在 `message.content`；官方文档明确思考模式下 `temperature` 不生效、思维链与正文共享 completion token 预算（思考模式默认 max_tokens 64K 而非 8K 即印证）。
+- **改动清单**：
+  - `VoiceQsoSettings`：新增 `THINKING_NONE/LOW/HIGH` 常量、`normalizeThinkingEffort`（非法值归一化为 `none`）、`thinkingEffort`/`setThinkingEffort`/`thinkingEffortIndex`（存于私有 prefs `voice_qso` 的 `thinking_effort` 键，默认 `none`）及三档展示文案数组。
+  - `AiVoiceEngine`：`parseTextWithAi` 新增 7 参重载（原 6 参重载传 `THINKING_NONE` 委托）；仅 `isDeepSeekBaseUrl` 为真时按档位设置 `thinking` 与 `reasoning_effort`，`max_tokens` 按 380（关）/2000（低）/4000（高）设置，思考开启时不传 `temperature` 且 `readTimeoutMs=30000`（关闭为 20000）；`testConnection` 原样保持 `thinking.type=disabled` 与 `max_tokens=12`。新增 `ChatMessage` 与 `parseChatMessage(resp, thinkingExpected)`，对 `finish_reason=length` 且 content 为空抛出含「截断」的明确异常；`parseTextWithAi` 三个返回出口（AI 正常、解析异常本地兜底、AI 无字段本地补强）均填 `reasoningContent`，截断兜底 note 写明思考超预算原因。
+  - `VoiceQsoResult` / `VoiceHistoryStore`：新增 `reasoningContent`（历史 Item 另加 `reasoningEffort`），完整接入 `copy`/`toJson`/`fromJson`/`toJsonObject`/`fromJsonObject`/`buildDiagnosticText`。
+  - `VoiceQsoController`：两处调用 `parseTextWithAi` 传入 `VoiceQsoSettings.thinkingEffort(activity)`；`recordVoiceHistory` 记录 `reasoningContent` 与 `reasoningEffort`。
+  - `SettingsPanel`：新增「AI 思考强度」行、`showThinkingEffortDialog`（单选列表带档位说明，点选即保存并刷新行文字）；`vHint` 补充思考过程仅存文字记录说明。
+  - `VoiceHistoryActivity`：详情展开区若 `reasoningContent` 非空则优先显示「AI 思考过程（低档 low / 高档 high）」章节并自动顺排后续序号；列表第二行模式后追加 `思考:low` / `思考:high` 标识。
+- **测试与构建归档**：全量 `tests/run-tests.sh` **OK (188 tests)** 全部通过（第 27 轮日志守卫升级为第 28 轮 + 5 个新增 `testRound28...` 测试；测试中发现并补上了「思考截断抛异常时半截思维链未落变量」问题，增加 `extractReasoningQuietly` 从原始响应兜底捞取思维链）；`build.sh` 清单检查通过；`aapt dump permissions` 仅 `INTERNET` + `RECORD_AUDIO`；`versionName=2.0`、`versionCode=49` 不变；`apksigner verify --print-certs` 证书 SHA-256 `60e4d4e4504f03f3aafd3e2853a91e669491e2420b9e2b88d4b7dcd813d45d0b`；APK SHA-256 `3d326afee9f24ad6f639f7b382f0c39b63dc6e903910e85a6a3d5e80d6cb8a59`（691KB，与构建产物逐字节一致）；HEAD 保持 `97b73a9` 未 commit/push。
+
+## 测试包 20261228-27（2.0 后日常迭代 · 序号 27）
+- **文件名**：`QSL卡片记录-测试版-2.0-20261228-27.apk`；版本号保持 `2.0 (49)` 不变；固定 `keystore/debug.keystore` 调试签名；未 commit / push GitHub；权限白名单仍严格为 INTERNET + RECORD_AUDIO。
+- **需求来源**：王总提出「1. 提示词在设置里也展示出来；2. 增加对语音识别的记录」。
+- **实现方案**：
+  - **提示词可见可查**：`SettingsPanel` 新增「AI 纠错提示词」行与 `showVoicePromptDialog()` / `buildVoicePromptForPreview()`，实时用 `AiVoiceEngine.buildSystemPrompt(h)` 生成完整 System Prompt（随 `Defaults.stationCallsign` 即语音本方呼号与默认波段/频率/模式变化），支持长按选择与一键复制、刷新预览。此外每条历史详情还保存了「当次实际发送的 `systemPromptUsed`」，可在记录里单独查看，区分「此刻预览 Prompt」与「历史当次 Prompt」。
+  - **语音历史数据层**：新增 `VoiceHistoryStore.java`（私有目录 `filesDir/voice_history_v1.json`，临时文件 + `renameTo` 原子替换，上限 `MAX_ITEMS = 100`，最新在前，1.5s 内相同 `errorMsg` 去重）。`Item` 保存 `id/timeMs/costMs/entryMode/channel/status/asrText/llmRaw/systemPrompt/resultJson/resultSummary/note/errorMsg`，`buildDiagnosticText()` 一键拼出完整诊断文本。**只存文字，原始 WAV 录音绝不写盘**，不进 ZIP 备份与 ADIF。
+  - **结果对象扩展**：`VoiceQsoResult` 新增 `asrTranscript`、`llmRawOutput`、`systemPromptUsed` 三字段（`copy()` 同步拷贝）与 `toJson()` / `fromJson(String)`（含 `altCalls` 数组及全部业务字段，异常返回 null）；`AiVoiceEngine.parseTextWithAi` 在正常 AI 成功分支与本地兜底分支均填入这三项元数据。
+  - **采集埋点**：`VoiceQsoController` 在 `startSession` 记录入口（音量键 PTT / 点按语音）并清空上轮 ASR 缓存；在 `enterProcessingVisuals` 记 `lastProcessStartMs` 用于算耗时；`processWavOnCloud` / `processTranscript` 记录原文并在 AI 异常兜底时往 `note` 附加 `shortReason(aiErr)`；`deliverResult` 的 CLEAR / SAVE / 正常解析分支与 `showInlineError` 统一经 `recordVoiceHistory` 落盘（全程 try/catch 包裹，绝不影响主录入流程）。历史回填走独立的 `replayFromHistory` 方法，**不写历史、不自动保存**。
+  - **页面与回填**：新增 `VoiceHistoryActivity`（极光背景 + 玻璃卡列表，支持展开三段对照、查看当次提示词、一键复制诊断记录、二次确认清空、一键填入通联表单）；`MainActivity` 新增 `handleVoiceHistoryFillIntent`（处理 `from_voice_history` / `voice_result_json` extra，`onCreate` 在非旋转重建时调用、`onNewIntent` 同步调用），切到 `PAGE_LOG` 调 `QsoLogPanel.applyVoiceResultFromHistory`；`onResume` 调用 `SettingsPanel.refreshVoiceHistoryRowCount()` 实时刷新条数。`QsoLogPanel.applyVoiceResultFromHistory` 同时重现状态卡 `replayFromHistory`。
+  - **合规**：`AgreementActivity` 第 3 条末尾纯追加本机文字记录说明，`Consent.VERSION` 保持 4；`AndroidManifest.xml` 仅注册 `.VoiceHistoryActivity`（`exported="false"`），无新增 `<uses-permission>`。
+- **测试与构建归档**：全量 `tests/run-tests.sh` **OK (183 tests)** 全部通过（含第 26 轮升级日志守卫 `Consent.VERSION==4` 断言 + 7 个新增 `testRound27...` 测试）；`build.sh` 清单注册检查通过；`aapt dump permissions` 确认仅 `android.permission.INTERNET` 与 `android.permission.RECORD_AUDIO`；`versionName=2.0`、`versionCode=49` 不变；`apksigner verify --print-certs` 证书 DN `CN=Android Debug, O=Android, C=CN`、SHA-256 `60e4d4e4504f03f3aafd3e2853a91e669491e2420b9e2b88d4b7dcd813d45d0b`；APK SHA-256 `cbdd61745609c15e7b2c427999fd653d8ab53fbeb4c1a802a13bdd32cb82bb94`（687KB，与构建产物逐字节一致）；HEAD 保持 `97b73a9` 未 commit/push。
+
+## 测试包 20261228-26（2.0 后日常迭代 · 序号 26）
+- **文件名**：`QSL卡片记录-测试版-2.0-20261228-26.apk`；版本号保持 `2.0 (49)` 不变；固定 `keystore/debug.keystore` 调试签名；未 commit / push GitHub；权限白名单仍严格为 INTERNET + RECORD_AUDIO。
+- **需求来源**：王总真机反馈截图：① 本方呼号 `BH6TJU` 被识别为 `BH6TGU` 并当成对方呼号填入（备选 `BH6TGU/P`）；② 设备「泉盛 UVK6」被识别成谐音「全是用K6」，其它品牌型号也有类似问题。
+- **根因**：
+  1. `AiVoiceEngine.parseAndSanitizeContent` 与 `VoiceQsoParser.parse` 剔除本方仅做精确 `stripSuffix(call).equals(ownBody)`，ASR/LLM 拼错 1 个字母即漏网；`BH6TGU` 在备选中被模型挂 `/P` 后同样漏过；若用户未在设置里填「我的默认呼号」，Prompt 中的本方呼号锚点为空则连精确匹配也无从生效。
+  2. Prompt 无任何电台品牌型号先验与谐音对照，ASR 把「泉盛 UVK6」听成「全是用K6」后 LLM 原样当普通中文备注保留；同时模型把原文 `produces tenkou uniform` 等英文乱码碎片塞进 `qth`，而 `etQth`/`etComment` 位于折叠区，用户只能看到「已填入 QTH·备注」标题却看不到写了什么。
+- **改动清单**：
+  - 新增 `VoiceQsoParser.isNearOwnCallsign`（前缀+区号一致、后缀 Levenshtein ≤1 等保守规则）；`AiVoiceEngine` 与本地解析器统一执行「精确本台剔除、近形本台降级备选（不进主 call、不自动从备选提升）」，备选按主体去重，`/P` 严格限定口令触发。
+  - 新建 `RadioGearLexicon.java`（谐音替换规则、型号规范化、设备摘要提取、型号精确拦截 `isExactGearToken`、乱码 QTH 判定 `isNoisyQth`），在 `AiVoiceEngine`（Prompt 第 9/10/11 条规则 + 本地后处理）与 `VoiceQsoParser.parse` 双通道落地；补 `qth`/`comment` 清洗与型号备注兜底。
+  - `QsoLogPanel` 折叠区写入 QTH/备注补 `flashVoiceField` 与 `详细 •` 蓝点提示，`setAdvExpanded` 恢复常规文字颜色；`VoiceQsoController` 状态卡回显详细栏具体写入值、`resultTv` 最大行数调至 5；`SettingsPanel` 语音卡顶部新增「语音本方呼号」`editRow` 与 `updateOwnVoiceTip` 状态提示。
+  - 测试：第 25 轮日志守护测试升级为第 26 轮版本与权限守卫，新增 5 个 `testRound26...` 专项测试。
+- **构建与验签记录**：全量 `tests/run-tests.sh` **OK (176 tests)** 全部通过；`aapt dump permissions` 确认仅 `android.permission.INTERNET` 与 `android.permission.RECORD_AUDIO`；`versionName=2.0`、`versionCode=49` 不变；`apksigner verify --print-certs` 证书 DN `CN=Android Debug, O=Android, C=CN`、SHA-256 `60e4d4e4504f03f3aafd3e2853a91e669491e2420b9e2b88d4b7dcd813d45d0b`；APK SHA-256 `bee02f8e2cf68cca6ce6d52acb4ed7bbf99be601a77cb24d797e4caa9d1b822c`（与构建产物逐字节一致）；HEAD 保持 `97b73a9` 未 commit/push。
+
+## 测试包 20261227-25（2.0 后日常迭代 · 序号 25）
+- **文件名**：`QSL卡片记录-测试版-2.0-20261227-25.apk`；版本号保持 `2.0 (49)` 不变；固定 `keystore/debug.keystore` 调试签名；未 commit / push GitHub；权限白名单仍严格为 INTERNET + RECORD_AUDIO。
+- **需求来源**：王总真机反馈「我还没有松手，怎么就自动停止记录了？」（音量键 PTT 提前结束）。
+- **根因分析（多因叠加）**：
+  1. `VoiceQsoController.startAudioRecordChannel` 不分点按/PTT 统一传 `autoStopOnSilence`，导致 PTT 说话中途静音 1.1s 触发 `onAutoStop` 自动调 `finishRecording`；
+  2. 未填 Key / 非 AI 直传模式下 PTT 走系统 `SpeechRecognizer`，系统端点 `onEndOfSpeech` 直接把状态切为 `STATE_PROCESSING`，`ERROR_SPEECH_TIMEOUT` 直接把状态打回 `STATE_IDLE`；
+  3. 状态提前退出 PTT 后，手指仍按着的音量键继续产生 `repeatCount > 0` 连发 Down，被 `handleVolumeKeyEvent` 的 `if (repeatCount > 0) return false` 放行给系统，弹出系统音量面板抢占输入焦点并吞掉最终松手 `ACTION_UP`；
+  4. 首次授权弹窗导致松手事件丢失、窗口失焦缺少 PTT 收尾。
+- **修复方案**：
+  - `VoiceAudioRecorder` 支持 `maxDurationMs` 构造参数（PTT 传 60000ms，点按保持 15000ms），PTT 强制 `autoStopSilence=false` 且控制器 `onAutoStop` 忽略 PTT 非 `reachedMax` 回调。
+  - 抽取 `buildSystemRecognitionListener(myGen)` 与 `buildSpeechIntent(ptt)`（附带放宽静音时长 Extra）；PTT 下 `onEndOfSpeech`/`ERROR_NO_MATCH`/`ERROR_SPEECH_TIMEOUT` 只触发 `schedulePttRestart` 分段续听，`onResults` 累加进 `pttTranscriptBuf`（带尾部去重），`pttStopRequested` 为 true（松手）时才 `flushPttTranscriptBuffer` 统一解析；支持在分段重启间隙松手、超时缓冲兜底与 60s 硬上限收尾。
+  - 新增 `pttOwnedPressCycle` 按压周期锁 + `MainActivity.dispatchKeyEvent` 前置拦截 + `onWindowFocusChanged(false)` 安全收尾 + `cancelForHostPauseOrPageLeave` 释放锁定；权限获批后 PTT 不自动重启。
+- **测试与日志**：升级 `Changelog.ALL[0]` 守护测试为 `testRound25...`，新增 5 项 PTT 专项测试（含模拟系统判停/超时/分段回调/按压周期锁定/焦点丢失）。
+
+## 测试包 20261227-24（2.0 后日常迭代 · 序号 24）
+- **文件名**：`QSL卡片记录-测试版-2.0-20261227-24.apk`；版本号严格保持 `versionName=2.0`、`versionCode=49` 不变；固定 `keystore/debug.keystore` 调试签名覆盖安装；仅在本地修改与构建，未执行 git push/commit/tag/Release。
+- **权限变更（经用户拍板同意）**：打破原「零权限」规则，仅新增 `android.permission.INTERNET` 与 `android.permission.RECORD_AUDIO` 两项权限（不加 VIBRATE、不加 ACCESS_NETWORK_STATE），权限守护测试升级为白名单校验；`Consent.VERSION` 由 3 升至 4。
+- **需求来源**：王总提出「部分通联没时间打字，通过语音输入完成记录」，并明确拍板：1) 同意新增 INTERNET + RECORD_AUDIO 权限并修改协议与相关断言；2) 默认 DeepSeek 双步（`/v1/tools/asr` + `deepseek-flash`），Key 设置自填+测试连接+自定义 BaseURL/模型名，**提示词随本方呼号实时替换**；3) 点按语音按钮与音量键按住说话 PTT 交互全都要，本地规则解析器保留作离线兜底与防幻觉校验。
+- **实现概要**：
+  - 新增核心与 UI 文件：`VoiceQsoResult`、`VoiceQsoSettings`、`VoiceQsoParser`、`AiVoiceEngine`、`VoiceAudioRecorder`、`VoiceWaveView`、`MicGlyphDrawable`、`VoiceQsoController`。
+  - `QsoLogPanel` 录入卡标题行新增「语音」胶囊与状态卡容器；实现 `applyVoiceResult` 只填非空且只高亮真变化字段（蓝闪+弹性落位）、`applyVoiceAltCall`、`saveQuickQso(boolean fromVoice)`（语音保存不聚焦弹键盘、保留「已记录 QSO」Toast）、口令清草稿与保存当前表单。
+  - `MainActivity` 接入 `onKeyDown/onKeyUp` 音量键 PTT 路由（仅通联页且开关开启）、`onRequestPermissionsResult`（请求码 9201）、切页/退后台取消录音与销毁释放。
+  - `SettingsPanel` 新增「AI 语音速记」分组：三档录入模式、密码遮罩 Key+显示切换、Base URL、模型、异步测试连接、恢复默认、三个液态拨动开关与说明文案。
+  - 开发自测提前修复本地解析器三个隐藏 Bug：中文数字波段正则漏方括号导致「二十米」未剥离、「点二七」截取 `new String` 长度越界崩溃、双方呼号同句或裸「五九」粘连串段导致呼号丢失；修复后 10 组典型场景探针全部准确通过。
+- **日志与测试**：`Changelog.ALL` 第一条新增「测试版 20261227-24」，`CHANGELOG.md` 与 `CHANGELOG-TEST.md` 同步记录；`HyperUiMotionTest` 升级铁律与协议断言并新增 11 项语音专项测试。
+
+## 测试包 20261227-23（2.0 后日常迭代 · 序号 23）
+
+- 内嵌键盘底部新增工具功能栏（收起键盘 / 清空 / 系统键盘）垫高字母区至原生键盘甜区，磨砂底封底。
+- 「记录/完成」移至顶栏右侧蓝胶囊，根除右下角误触保存；底排左 `/P` + 7 字母 + 右加宽退格对称布局。
+- 新增按压蓝底白字大气泡预览（带尖角投影、触摸穿透、跟手不叠加）+ 键帽蓝底白字高反差 + Overshoot 回弹 + `VIRTUAL_KEY` 强触感。
+- 修复 `QsoLogPanel` 频率（如 438.900MHz）与波段胶囊（20m）偶发不同步问题。
+- 版本号保持 `2.0 (49)` 不变、零权限、固定调试签名；测试序号递增至 23。
+
+## 测试包 20261227-22（2.0 后日常迭代 · 序号 22）
+- **文件名**：`QSL卡片记录-测试版-2.0-20261227-22.apk`；版本号严格保持 `versionName=2.0`、`versionCode=49` 不变；固定 `keystore/debug.keystore` 调试签名覆盖安装；仅在本地修改与构建，未执行 git push/commit/tag/Release，零权限。
+- **需求来源**：王总反馈「优化呼号输入键盘。键位靠下而且有点小，提升输入速度」。
+- **实现概要**：
+  - 键位整体上抬（原生键盘式底部结构）：磨砂实色底板通铺至屏幕最底边封闭手势热区（不悬空漏半截列表文字），底部内边距 10dp→32dp 将整组键帽整体上抬落入拇指甜区；防遮挡避让公式同步适配。候选横滑条开启 22dp fadingEdge 柔和渐隐。
+  - 键帽加大网格对齐：键高 46dp→56dp、字号 17.5sp→20sp Bold、面板左右内边距 10dp→5dp；10 列网格对齐（底排字母与上排严格等宽，退格 1.3f、主键 1.7f 加宽）；顶栏预览 19sp、工具胶囊 32dp 高；大键缩放 0.93、退格图标精修。
+  - 历史呼号联想提速：`QslDb.recentCallsignCandidates` 汇总去重最近 QSO 与卡片呼号；键盘新增候选横滑条（双色高亮前缀、横滑不误触、点击一键补全且保留已敲 `/P` 后缀、不抢焦点、无候选自动收起）；联想非侵入不改手动输入；保存新 QSO 后自动刷新缓存。
+- **日志与测试**：`Changelog.ALL` 第一条新增「测试版 20261227-22」，`CHANGELOG.md` 同步记录；新增 3 项专项测试并升级铁律守护测试至 `testRound22`。
+
+## 测试包 20261227-21（2.0 后日常迭代 · 序号 21）
+- **文件名**：`QSL卡片记录-测试版-2.0-20261227-21.apk`；版本号严格保持 `versionName=2.0`、`versionCode=49` 不变，`Consent.VERSION` 不变；固定 `keystore/debug.keystore` 调试签名覆盖安装；仅在本地修改与构建，未执行 git push/commit/tag/Release，零权限（无 INTERNET / VIBRATE / 任何新增权限）。
+- **需求来源**：王总提出 3 项改进：① QSO 中的默认值应该与设置中相同；② 设置增加启动时的页面选择；③ 内嵌一个输入法在输入呼号场景使用，满足快速输入的要求。
+- **实现概要**：
+  - 默认值统一：根除 `QsoLogPanel` 保存 QSO / 切模式反向覆盖 `Defaults` 的污染源；构造与干净态回面板统一 `syncDefaultsFromSettings` 读取 `Defaults` 五值；新增非六胶囊模式的 `extraModeChip` 扩展模式高亮胶囊与选择弹窗；`defaultFreqForBand` 兼顾设置默认频率与跨波段参考频率合法性；设置分组更名「通联与卡片默认值」并同步说明。
+  - 启动页选择：`Defaults` 新增 `startPage`（0–3，默认 0）；`SettingsPanel` 新增「启动与输入」分组（「启动时打开的页面」四选一纯净单选 + 「呼号输入键盘」内嵌/系统二选一开关）；`MainActivity` 冷启动应用该偏好，`savedInstanceState` 恢复优先留原页。
+  - 内嵌呼号键盘：新增 `CallsignKeyboardController.java`（柔光玻璃底部悬浮面板、实时呼号预览、A–Z/0–9/`/`、自绘退格图标支持长按连删、`/P` 切换、清空、切系统键盘、收起；主键通联页为「记录」直接存库续敲、编辑页为「完成」）；通过全局焦点监听与 `setShowSoftInputOnFocus` 接管呼号输入而不覆盖原焦点监听；具备光标插入/选区替换、防遮挡自动留白滚动与精确复位、返回优先收起、横滑与后台自动收起、销毁彻底解绑；设置页可统一开关。
+- **日志与测试**：`Changelog.ALL` 第一条新增「测试版 20261227-21」（`-20` 及后续测试版顺延，`2.0` 正式版 18 条原貌不动）；`CHANGELOG.md` 同步新增对应小节；顺手理顺 `Changelog.java` 中旧测试版条目连行的缩进排版。新增 5 项专项测试并升级铁律守护测试至 `testRound21`，全量测试全部通过。
+
+## 测试包 20261227-20（2.0 后日常迭代 · 序号 20）
+- **文件名**：`QSL卡片记录-测试版-2.0-20261227-20.apk`；版本号严格保持 `versionName=2.0`、`versionCode=49` 不变，`Consent.VERSION` 不变；固定 `keystore/debug.keystore` 调试签名覆盖安装；仅在本地修改与构建，未执行 git push/commit/tag/Release，未新增 INTERNET 权限。
+- **需求来源**：王总拍板「QSO 是主要功能，在底部加一个 Tab 很有必要」，实施第一期「QSO 通联日志（Logbook）」——以「通联日志为主事实、QSL 卡片为确认载体」双向打通，同时保留底部「来卡、去卡」原有位置。
+- **实现概要**：
+  - 数据层：新增 `QsoRecord` POJO；`QslDb` 升级 v10 新增 `qsos` 表及索引、全套 CRUD/筛选计数/匹配查询/`bindQsoCard`/三参 `restoreAll` 与删卡解绑、合卡改绑保护；`QsoTime` 增加 `dayLocalEpochFromUtcMs` 与 `currentUtcDayLocalEpoch`。
+  - 备份与导出：`Backup` 备份写入/恢复解析 `qsos.csv`（双向兼容老备份无该条目场景，失效外键 Java 侧安全过滤避免 SQLite 变量上限）；`AdifIO` 新增 `exportQsosTo` 与 `suggestQsoLogFileName` 导出中立 ADIF。
+  - 界面与交互：新增 `QsoLogPanel` 作为主页第 3 个 Surface；`MainActivity` Dock 改 4 项（来卡/去卡/通联/设置）、`selectPage`/左右横滑/`capturePagerSnapshot`/`touchInsideChild` 全部适配 4 页，修复父容器 `GONE` 时排除区误拦截 bug；新增 `REQ_EXPORT_QSO_ADIF` SAF 导出回调与 `onResume` 日志徽章刷新；`NavIcon` 新增第 4 枚电码日志本图标与扫描微动画。
+  - 视觉细节自查精修（NATIVE 3x 真像素预览审阅发现）：修复 `row2` 固定宽度总和过大导致 `etFreq` 净文字宽被挤至十余 dp（`14.195` 只显示 `14.`）的问题；高级字段区改为独立 label + 左对齐输入框并精简 hint；搜索框 hint 缩短避免截断。
+  - 录入页联动：`EditCardActivity` 新增 `EXTRA_DRAFT_*` 预填与保存自动回绑、`logMatchBar` 来卡日志匹配提示与 `applyMatchedQsoToForm`，并修复失焦监听误覆盖聚焦边框变色问题（统一走 `bindFieldFocus`）。
+- **日志与测试**：`Changelog.ALL` 第一条新增「测试版 20261227-20」（`-19`/`-18`/`-17` 顺延，`2.0` 正式版 18 条原貌不动）；`CHANGELOG.md` 同步新增独立小节。新增 13 项功能/联动/兼容专项测试 + 1 项版本与日志铁律守护测试，全量测试全部通过。
+
+## 测试包 20261227-19（2.0 后日常迭代 · 序号 19）
+- **文件名**：`QSL卡片记录-测试版-2.0-20261227-19.apk`；版本号保持 `versionName=2.0`、`versionCode=49` 不变，`Consent.VERSION=3` 不变；固定 `keystore/debug.keystore` 调试签名可直接覆盖安装；仅在本地开发测试，未执行任何 git push/tag/Release。
+- **需求来源**：王总确认执行 2.0 后续三步规划中的「第一步：通联与回卡数据看板」（含回卡健康度与超期催卡中心、波段×模式热力矩阵、近 12 月趋势与波段占比纯自绘图表、LoTW/eQSL 离线 `.adi` 对账回填四子项），并严守零 INTERNET 权限、不引第三方图表 SDK、不改数据库表结构原则。
+- **实现概要**：
+  - 新增 `StatsEngine.java`（纯函数统计：回卡率/平均回卡天数/超期清单与排序/邮箱提取与英文催卡文案/12 月趋势/波段×模式矩阵与波段占比，矩阵含「其他」行列兜底守恒）。
+  - 新增 `StatsActivity.java`（玻璃卡片看板 + 自绘进度环 `ProgressRingView`、趋势柱状图 `TrendChartView`、占比色条 `ShareBarView` + 可点击矩阵格子 + 超期邮件/复制/标记回卡/详情弹窗 + 对账进度与撤销快照还原）。
+  - `AdifIO.java` 新增 `reconcileConfirmedOutgoing` 与 `ReconcileSummary`（内存同步去重 + `batchSetState` 单事务回填，绝不新建卡片、保留 `sentAt` 与照片）；`Backup.java` 新增 `createReconcileSafetyBackup` 与 `last-reconcile-safety.zip` 独立快照。
+  - `MainActivity` 顶栏右侧加 `STATS` 图标玻璃入口，`IconDrawable` 加 `STATS=8`，新增 `onNewIntent` / `handleStatsFilterIntent` 支持看板回跳筛选；`SettingsPanel` 在「导入 ADIF」下方新增「ADIF 对账回填（仅更新回卡）」行；`AndroidManifest.xml` 注册 `.StatsActivity`（未导出）。
+- **日志与测试**：`Changelog.ALL` 第一条新增 `测试版 20261227-19`（`-18`、`-17`、`2.0` 等依次向下顺延，`2.0` 正式版原 18 条纯净不动）；`CHANGELOG.md` 同步独立小节。新增 6 项专项测试，全量 **133 项测试全部通过**。
+
+## 测试包 20261227-18（2.0 后日常迭代 · 序号 18）
+- **文件名**：`QSL卡片记录-测试版-2.0-20261227-18.apk`；版本号保持 `versionName=2.0`、`versionCode=49` 不变，固定 `keystore/debug.keystore` 调试签名覆盖安装；仅在本地修改，未向 GitHub 推送或提交。
+- **需求来源**：王总反馈「怎么只有设置有小动画，给另外两个也加上」——诊断根因是设置有独立 `gearAnim` 位移动画（420ms 旋转 45°），而来卡只有 15%~25% 弱填充渐变、去卡前冲仅 1dp 且混在 `fillAnim` 里播完停在偏移值，肉眼近乎不可察觉。
+- **改进内容**：
+  - 来卡新增 `waveAnim`（480ms 线性相位）：`cardDropCurve` 阻尼下落（起点精确 `-2.4`、阻尼过冲 `+0.34` 后收敛），`cardPulseCurve` 正弦包络驱动邮票 1.22 倍盖章顿感与电波微波 1.75 倍振幅脉冲；
+  - 去卡新增 `flyAnim`（540ms 线性相位）：`planeLaunchCurve` 三段连续曲线（0~20% 蓄力至 `-0.55` → 20~52% easeOutCubic 冲刺至 `+1.0` → 52~100% 阻尼回弹归 0），位移放大为 `(flyOffset*1.5, -flyOffset*1.5)`（最大 `(1.5,-1.5)`，机头最远 `(22.5,1.5)` 不越 24 画布边界）；`planeTrailCurve` 驱动尾迹拉长、加粗、提亮流光；
+  - 将 `flyOffset` 从 `fillAnim` 剥离，所有微动画播完统一精确归零（图标静止构图永远居中）；全部微动画增加 `onAnimationEnd` 引用相等保护防旧回调串扰，`onDetachedFromWindow` 回收全部 5 个 Animator。
+- **日志**：按铁律在 `Changelog.ALL` 第一条新增 `测试版 20261227-18`（关于页置顶可见），`CHANGELOG.md` 顶部同步新增独立小节；`-17` 与 `2.0` 依次排在下方保持完整。
+- **测试**：新增 `testRound18AllDockIconsHaveDistinctMicroAnimations`（曲线特征 + 三图标 Animator 独立触发 + 连续打断 + 5 Animator 回收 + 关动画零位移），全量测试通过。
+
+## 测试包 20261227-17（2.0 后日常迭代 · 序号 17）
+- **文件名**：`QSL卡片记录-测试版-2.0-20261227-17.apk`；版本号严格保持 `versionName=2.0`、`versionCode=49` 不变，固定 `keystore/debug.keystore` 调试签名可直接覆盖安装保留数据；`Consent.VERSION` 保持 3 不变；**仅在本地修改，未向 GitHub 做任何提交、推送、tag 或 Release**。
+- **底部 Dock 图标全面重绘（`MainActivity.NavIcon`）**：
+  - 统一升级为标准 24dp 矢量坐标系精算几何，可视主体由原先约 15dp 放大至约 18–20dp，饱满挺拔、视觉重量对齐；
+  - **来卡（电波邮戳明信片）**：20×17.2 圆角明信片外框（选中柔和主色填充），右上圆角邮票（选中淡蓝底 + 主色圆心徽章）、左侧两条长短阶梯圆头地址线、底部两段镜像对称正弦「电波签名微波纹」；
+  - **去卡（流线电波音寄）**：用坐标几何验算修复原版折线自相交（领结扭结）问题，重构黄金比例流线纸飞机（尾部内凹折角 C），选中时主色实色徽章填充 + 内缩安全边距反白折脊（不冒白尖）+ 右侧机身翼面柔影，左下两道电波尾迹与选中前冲微位移形成飞行速度感；
+  - **设置（精密调谐齿轮）**：彻底替换「三横线三小点」画法，采用极坐标 32 顶点 + 二次贝塞尔 `quadTo` 切角生成圆润八齿齿轮（外半径 10、齿根 7.5），中心调谐圆环选中平滑加粗且保留清晰内孔（内孔半径 2.08 不糊成实心饼）；每次切入设置页触发 420ms 顺滑旋转 45°（恰为 8 齿整周期，结束归零零残差）的调台微动效；
+  - **动效与生命周期**：新增 300ms `fillProgress` 面性填充过渡与 220ms 颜色平滑过渡协同，系统关闭动画或测试 `Motion.testAnimatorScale = 0f` 时立即落到精确终态；`onDetachedFromWindow` 完整取消并置空 `colorAnim`、`fillAnim`、`gearAnim` 三个动画器，杜绝泄漏。
+- **更新日志（按测试版铁律独立置顶）**：在 `Changelog.java` 的 `ALL` 数组**第一条**新增 `测试版 20261227-17` 独立条目（App 关于页「更新日志」最顶部独立卡片直接可见），并在根目录 `CHANGELOG.md` 顶部同步新增 `## [测试版 20261227-17] - 2026-12-27` 独立小节；已发布的 `2.0` 正式版日志（原 18 条）保持原貌不混入测试条目；测试包归档详情同时记录于本文件。新增 `testRound17DockIconsRedrawnDuotoneAndLifecycle` 覆盖页签切换填充状态、三图标非空与饱满度包围盒、选中前后像素差异、深色态绘制、动画器 detach 全回收、关于页置顶测试版卡片渲染及正式版纯净度断言，全量 JUnit 通过。
 
 ## 测试包 20261227-16（2.0 内容验证 · 序号 16）
 - **文件名**：`QSL卡片记录-测试版-2.0-20261227-16.apk`；内部版本号 `versionName=2.0`、`versionCode=49`（按王总要求不改版本号），固定 `keystore/debug.keystore` 调试签名可直接覆盖安装；`Consent.VERSION` 保持 3 不变（尚未对外发布，正式版老用户统一在 2→3 重签时确认最终协议，避免重复弹窗）；未向 GitHub 做任何提交、推送、tag 或 Release。

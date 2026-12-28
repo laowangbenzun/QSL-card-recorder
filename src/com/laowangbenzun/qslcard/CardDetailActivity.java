@@ -200,6 +200,12 @@ public class CardDetailActivity extends BasePage {
         if (c.myGrid != null && !c.myGrid.isEmpty()) {
             addRow(info, "本方网格", c.myGrid, true);
         }
+        if (c.rig != null && !c.rig.isEmpty()) {
+            addRow(info, "设备名称", c.rig, true);
+        }
+        if (c.antenna != null && !c.antenna.isEmpty()) {
+            addRow(info, "天线名称", c.antenna, true);
+        }
         if (c.power != null && !c.power.isEmpty()) {
             addRow(info, "发射功率", c.power + " W", true);
         }

@@ -78,6 +78,56 @@ public class Backup {
         }
     }
 
+    /** 对账回填前的独立安全快照路径（与「导入前自动备份」分开存放，互不覆盖）。 */
+    public static File getReconcileSafetyFile(Context c) {
+        return new File(new File(c.getFilesDir(), "safety-backup"), "last-reconcile-safety.zip");
+    }
+
+    public static boolean hasReconcileSafetyBackup(Context c) {
+        File f = getReconcileSafetyFile(c);
+        return f.exists() && f.length() > 0;
+    }
+
+    /**
+     * 对账写库前创建安全快照（先写临时文件再原子替换，保证旧快照要么完好要么被完整新快照替换）。
+     * 返回 "ok:张数" 或 "err:原因"。
+     */
+    public static String createReconcileSafetyBackup(Context c, QslDb db) {
+        File safety = getReconcileSafetyFile(c);
+        File tmp = null;
+        try {
+            File parent = safety.getParentFile();
+            if (!parent.exists() && !parent.mkdirs()) {
+                return "err:无法创建备份目录";
+            }
+            tmp = new File(parent, "reconcile-safety-" + System.currentTimeMillis() + ".tmp");
+            int count = writeZipToFile(c, db, tmp);
+            File old = new File(parent, "last-reconcile-safety.prev.zip");
+            if (old.exists()) old.delete();
+            if (safety.exists() && !safety.renameTo(old)) {
+                if (!safety.delete()) {
+                    tmp.delete();
+                    return "err:无法替换旧快照";
+                }
+            }
+            if (!tmp.renameTo(safety)) {
+                copyFile(tmp, safety);
+                tmp.delete();
+            } else if (old.exists()) {
+                old.delete();
+            }
+            if (!safety.exists() || safety.length() == 0) {
+                return "err:生成的安全快照为空";
+            }
+            return "ok:" + count;
+        } catch (Throwable t) {
+            String msg = t.getMessage();
+            return "err:" + (msg == null ? t.getClass().getSimpleName() : msg);
+        } finally {
+            if (tmp != null && tmp.exists()) tmp.delete();
+        }
+    }
+
     /** 把应用内的自动安全备份 zip 导出到用户选好的位置。 */
     public static String exportSafetyBackup(Context c, Uri uri) {
         File src = getSafetyBackupFile(c);
@@ -122,7 +172,7 @@ public class Backup {
         if (parent != null && !parent.exists()) parent.mkdirs();
 
         StringBuilder csv = new StringBuilder("\uFEFF");
-        csv.append("id,callsign,type,category,contact_type,contact,date,band,mode,freq,status,notes,front,back,created,updated,sent_at,time_on,rst_sent,rst_rcvd,gridsquare,qth,my_callsign,my_grid,submode,power\r\n");
+        csv.append("id,callsign,type,category,contact_type,contact,date,band,mode,freq,status,notes,front,back,created,updated,sent_at,time_on,rst_sent,rst_rcvd,gridsquare,qth,my_callsign,my_grid,submode,power,rig,antenna\r\n");
 
         List<String> photoEntries = new ArrayList<String>();
         List<File> photoFiles = new ArrayList<File>();
@@ -157,7 +207,9 @@ public class Backup {
             csv.append(',').append(esc(k.myCallsign));
             csv.append(',').append(esc(k.myGrid));
             csv.append(',').append(esc(k.submode));
-            csv.append(',').append(esc(k.power)).append("\r\n");
+            csv.append(',').append(esc(k.power));
+            csv.append(',').append(esc(k.rig));
+            csv.append(',').append(esc(k.antenna)).append("\r\n");
             if (!frontName.isEmpty()) {
                 photoEntries.add("photos/" + frontName);
                 photoFiles.add(ff);
@@ -175,7 +227,7 @@ public class Backup {
             zip.closeEntry();
 
             StringBuilder exCsv = new StringBuilder("\uFEFF");
-            exCsv.append("card_id,band,mode,submode,freq,date,time_on,rst_sent,rst_rcvd,grid,power\r\n");
+            exCsv.append("card_id,band,mode,submode,freq,date,time_on,rst_sent,rst_rcvd,grid,power,rig,antenna\r\n");
             Map<Long, List<QsoItem>> extrasMap = db.getAllExtraQsos();
             for (int i = 0; i < all.size(); i++) {
                 List<QsoItem> list = extrasMap.get(Long.valueOf(all.get(i).id));
@@ -192,11 +244,48 @@ public class Backup {
                             .append(esc(q.rstSent)).append(',')
                             .append(esc(q.rstRcvd)).append(',')
                             .append(esc(q.grid)).append(',')
-                            .append(esc(q.power)).append("\r\n");
+                            .append(esc(q.power)).append(',')
+                            .append(esc(q.rig)).append(',')
+                            .append(esc(q.antenna)).append("\r\n");
                 }
             }
             zip.putNextEntry(new ZipEntry("extra_qsos.csv"));
             zip.write(exCsv.toString().getBytes("UTF-8"));
+            zip.closeEntry();
+
+            // QSO 通联日志独立条目：旧版 App 恢复时只找 qsl-cards.csv / extra_qsos.csv，会自动忽略本条目，互不干扰
+            StringBuilder qsCsv = new StringBuilder("\uFEFF");
+            qsCsv.append("id,callsign,date,time_on,band,mode,submode,freq,rst_sent,rst_rcvd,grid,qth,power,name,comment,my_callsign,my_grid,out_card_id,in_card_id,lotw_rcvd,created,updated,rig,antenna\r\n");
+            List<QsoRecord> allQsos = db.allQsos();
+            for (int i = 0; i < allQsos.size(); i++) {
+                QsoRecord q = allQsos.get(i);
+                qsCsv.append(q.id).append(',')
+                        .append(esc(q.callsign)).append(',')
+                        .append(fmt(q.date)).append(',')
+                        .append(esc(q.timeOn)).append(',')
+                        .append(esc(q.band)).append(',')
+                        .append(esc(q.mode)).append(',')
+                        .append(esc(q.submode)).append(',')
+                        .append(esc(q.freq)).append(',')
+                        .append(esc(q.rstSent)).append(',')
+                        .append(esc(q.rstRcvd)).append(',')
+                        .append(esc(q.grid)).append(',')
+                        .append(esc(q.qth)).append(',')
+                        .append(esc(q.power)).append(',')
+                        .append(esc(q.name)).append(',')
+                        .append(esc(q.comment)).append(',')
+                        .append(esc(q.myCallsign)).append(',')
+                        .append(esc(q.myGrid)).append(',')
+                        .append(q.outCardId > 0 ? q.outCardId : 0).append(',')
+                        .append(q.inCardId > 0 ? q.inCardId : 0).append(',')
+                        .append(q.lotwRcvd ? 1 : 0).append(',')
+                        .append(q.created).append(',')
+                        .append(q.updated).append(',')
+                        .append(esc(q.rig)).append(',')
+                        .append(esc(q.antenna)).append("\r\n");
+            }
+            zip.putNextEntry(new ZipEntry("qsos.csv"));
+            zip.write(qsCsv.toString().getBytes("UTF-8"));
             zip.closeEntry();
             for (int i = 0; i < photoEntries.size(); i++) {
                 zip.putNextEntry(new ZipEntry(photoEntries.get(i)));
@@ -244,6 +333,7 @@ public class Backup {
             if (rawIn == null) return "err:无法读取备份文件";
             String csv = null;
             String extraCsv = null;
+            String qsoLogCsv = null;
             Map<String, File> stagedPhotos = new HashMap<String, File>();
             long totalBytes = 0;
             ZipInputStream zin = new ZipInputStream(rawIn);
@@ -278,6 +368,17 @@ public class Backup {
                             bo.write(buf, 0, k);
                         }
                         extraCsv = new String(bo.toByteArray(), "UTF-8");
+                    } else if ("qsos.csv".equals(n)) {
+                        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                        int k;
+                        while ((k = zin.read(buf)) > 0) {
+                            totalBytes += k;
+                            if (bo.size() > MAX_CSV_BYTES || totalBytes > MAX_TOTAL_BYTES) {
+                                throw new IllegalArgumentException("备份通联日志数据过大，已中止导入");
+                            }
+                            bo.write(buf, 0, k);
+                        }
+                        qsoLogCsv = new String(bo.toByteArray(), "UTF-8");
                     } else if (n.startsWith("photos/") && n.length() > 7
                             && n.substring(7).indexOf('/') < 0) {
                         String fileName = n.substring(7);
@@ -390,9 +491,11 @@ public class Backup {
             Set<Long> cardIdSet = new HashSet<Long>();
             for (int i = 0; i < cards.size(); i++) cardIdSet.add(Long.valueOf(cards.get(i).id));
             List<QsoItem> extraItems = parseExtraCsv(extraCsv, cardIdSet);
+            // 区分：备份含 qsos.csv（返回非 null 列表，精确替换日志表）与旧版备份不含 qsos.csv（返回 null，保留现有日志仅解绑失效引用）
+            List<QsoRecord> qsoLogs = qsoLogCsv == null ? null : parseQsoLogCsv(qsoLogCsv);
 
             clearThumbCache(c);
-            db.restoreAll(cards, extraItems); // insertOrThrow + 单事务，任一行失败抛异常
+            db.restoreAll(cards, extraItems, qsoLogs); // insertOrThrow + 单事务，任一行失败抛异常
 
             // 成功：清理回滚目录
             if (bakDir.exists()) deleteRecursively(bakDir);
@@ -409,6 +512,11 @@ public class Backup {
                     .append(" 张），照片 ").append(srcNames.size()).append(" 张。");
             if (!extraItems.isEmpty()) {
                 sb.append("\n已一并恢复合卡附加通联明细 ").append(extraItems.size()).append(" 条。");
+            }
+            if (qsoLogs != null) {
+                sb.append("\n已一并恢复 QSO 通联日志 ").append(qsoLogs.size()).append(" 条。");
+            } else {
+                sb.append("\n备份为旧版格式（不含通联日志），已保留本机现有 QSO 通联日志并自动解除失效卡片关联。");
             }
             if (missingCount > 0) {
                 sb.append("\n注意：有 ").append(missingCount).append(" 处照片在备份文件中缺失，已留空。");
@@ -603,6 +711,8 @@ public class Backup {
             k.myGrid = normMyGrid != null ? normMyGrid : rawMyGrid;
             k.submode = cell(row, col, "submode").trim().toUpperCase(Locale.US);
             k.power = cell(row, col, "power").trim();
+            k.rig = cell(row, col, "rig").trim();
+            k.antenna = cell(row, col, "antenna").trim();
 
             if (k.id <= 0) {
                 while (usedIds.contains(Long.valueOf(nextAutoId))) nextAutoId++;
@@ -654,6 +764,71 @@ public class Backup {
             String ng = GridLocator.normalize(rawG);
             q.grid = ng != null ? ng : rawG;
             q.power = cell(row, col, "power").trim();
+            q.rig = cell(row, col, "rig").trim();
+            q.antenna = cell(row, col, "antenna").trim();
+            out.add(q);
+        }
+        return out;
+    }
+
+    private static long parseEpochOrDate(String s, String pattern) {
+        String t = s == null ? "" : s.trim();
+        if (t.matches("[0-9]{10,}")) {
+            try { return Long.parseLong(t); } catch (Throwable ignored) { }
+        }
+        return parseDate(t, pattern);
+    }
+
+    private static List<QsoRecord> parseQsoLogCsv(String text) {
+        List<QsoRecord> out = new ArrayList<QsoRecord>();
+        if (text == null || text.trim().isEmpty()) return out;
+        List<String[]> rows = readCsvRows(text);
+        if (rows.isEmpty()) return out;
+        String[] head = rows.get(0);
+        if (head.length > 0 && head[0].startsWith("\uFEFF")) head[0] = head[0].substring(1);
+        Map<String, Integer> col = new HashMap<String, Integer>();
+        for (int j = 0; j < head.length; j++) col.put(head[j].trim(), Integer.valueOf(j));
+
+        for (int r = 1; r < rows.size(); r++) {
+            String[] row = rows.get(r);
+            String call = cell(row, col, "callsign").trim().toUpperCase(Locale.US);
+            if (call.isEmpty()) continue;
+            QsoRecord q = new QsoRecord();
+            q.id = num(row, col, "id");
+            q.callsign = call;
+            String dateCell = cell(row, col, "date").trim();
+            if (dateCell.matches("[0-9]{10,}")) {
+                try { q.date = Long.parseLong(dateCell); } catch (Throwable ignored) { }
+            } else {
+                q.date = parseDate(dateCell, "yyyy-MM-dd");
+            }
+            String rt = QsoTime.normalize(cell(row, col, "time_on"));
+            q.timeOn = rt != null ? rt : "";
+            q.band = cell(row, col, "band").trim();
+            q.mode = cell(row, col, "mode").trim().toUpperCase(Locale.US);
+            q.submode = cell(row, col, "submode").trim().toUpperCase(Locale.US);
+            q.freq = cell(row, col, "freq").trim();
+            q.rstSent = cell(row, col, "rst_sent").trim();
+            q.rstRcvd = cell(row, col, "rst_rcvd").trim();
+            String rawG = cell(row, col, "grid").trim();
+            String ng = GridLocator.normalize(rawG);
+            q.grid = ng != null ? ng : rawG;
+            q.qth = cell(row, col, "qth");
+            q.power = cell(row, col, "power").trim();
+            q.rig = cell(row, col, "rig").trim();
+            q.antenna = cell(row, col, "antenna").trim();
+            q.name = cell(row, col, "name");
+            q.comment = cell(row, col, "comment");
+            q.myCallsign = cell(row, col, "my_callsign").trim().toUpperCase(Locale.US);
+            String rawMG = cell(row, col, "my_grid").trim();
+            String nmg = GridLocator.normalize(rawMG);
+            q.myGrid = nmg != null ? nmg : rawMG;
+            q.outCardId = Math.max(0L, num(row, col, "out_card_id"));
+            q.inCardId = Math.max(0L, num(row, col, "in_card_id"));
+            String lotw = cell(row, col, "lotw_rcvd").trim();
+            q.lotwRcvd = "1".equals(lotw) || "Y".equalsIgnoreCase(lotw) || "true".equalsIgnoreCase(lotw);
+            q.created = parseEpochOrDate(cell(row, col, "created"), "yyyy-MM-dd HH:mm");
+            q.updated = parseEpochOrDate(cell(row, col, "updated"), "yyyy-MM-dd HH:mm");
             out.add(q);
         }
         return out;

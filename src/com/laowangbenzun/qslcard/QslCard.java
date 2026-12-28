@@ -30,4 +30,6 @@ public class QslCard {
     public String myGrid = "";      // 本方网格
     public String submode = "";     // ADIF 子模式（如 USB / LSB）
     public String power = "";       // 发射功率（W，数字字符串）
+    public String rig = "";         // 设备名称（电台品牌型号等）
+    public String antenna = "";     // 天线名称
 }

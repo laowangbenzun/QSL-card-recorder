@@ -101,4 +101,26 @@ public class QsoToolsTest {
         assertNull(GridLocator.normalize("OL23YZ"));
         assertNull(GridLocator.normalize("OL23YZ9"));
     }
+
+@Test
+    public void testQsoTimeDayLocalEpochFromUtcHelpers() throws Exception {
+        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US);
+        sdf.setTimeZone(TimeZone.getTimeZone("UTC"));
+        sdf.setLenient(false);
+        long utcLate = sdf.parse("2026-12-27 23:50").getTime();
+        long dayLocal1 = QsoTime.dayLocalEpochFromUtcMs(utcLate);
+        assertTrue("dayLocal 必须为正 epoch", dayLocal1 > 0);
+        assertEquals("用本地零点日期 + 同一 UTC 时分应精确还原同一 UTC epoch",
+                utcLate, QsoTime.toUtcEpoch(dayLocal1, "23:50"));
+
+        // 跨 UTC 日界线：23:50Z + 20 分钟 = 次日 00:10Z，本地零点日期应推进到新的一天
+        long utcNext = utcLate + 20L * 60L * 1000L;
+        long dayLocal2 = QsoTime.dayLocalEpochFromUtcMs(utcNext);
+        assertTrue("跨 UTC 日界线后本地零点日期应不同", dayLocal2 != dayLocal1);
+        assertEquals(utcNext, QsoTime.toUtcEpoch(dayLocal2, "00:10"));
+
+        long todayLocal = QsoTime.currentUtcDayLocalEpoch();
+        long nowUtc = System.currentTimeMillis();
+        assertTrue(Math.abs(QsoTime.toUtcEpoch(todayLocal, "12:00") - nowUtc) < 24L * 3600L * 1000L);
+    }
 }

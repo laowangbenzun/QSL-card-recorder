@@ -44,12 +44,53 @@ public final class Defaults {
         prefs(c).edit().putString("station_callsign", v == null ? "" : v.trim().toUpperCase(java.util.Locale.US)).apply();
     }
 
+    public static String rig(Context c) { return prefs(c).getString("rig", ""); }
+    public static void setRig(Context c, String v) { prefs(c).edit().putString("rig", v == null ? "" : v.trim()).apply(); }
+
+    public static String antenna(Context c) { return prefs(c).getString("antenna", ""); }
+    public static void setAntenna(Context c, String v) { prefs(c).edit().putString("antenna", v == null ? "" : v.trim()).apply(); }
+
+    /** 默认发射功率（W，纯数字字符串，如 "10" / "0.5"；空串表示不预设）。 */
+    public static String power(Context c) { return prefs(c).getString("power", ""); }
+    public static void setPower(Context c, String v) { prefs(c).edit().putString("power", v == null ? "" : v.trim()).apply(); }
+
+    /** 主页一言签名开关：默认开启（开启后每次应用启动拉取一次公开短句，不携带任何用户数据）。 */
+    public static boolean hitokotoEnabled(Context c) {
+        return prefs(c).getBoolean("hitokoto_enabled", true);
+    }
+
+    public static void setHitokotoEnabled(Context c, boolean v) {
+        prefs(c).edit().putBoolean("hitokoto_enabled", v).apply();
+    }
+
     public static String myGrid(Context c) {
         return prefs(c).getString("my_grid", "");
     }
 
     public static void setMyGrid(Context c, String v) {
         prefs(c).edit().putString("my_grid", v == null ? "" : v.trim()).apply();
+    }
+
+    /** 启动页面标签：与底部 Dock 四个标签顺序严格对应（0 来卡 / 1 去卡 / 2 通联 / 3 设置）。 */
+    public static final String[] START_PAGE_LABELS = {"来卡", "去卡", "通联", "设置"};
+
+    public static int startPage(Context c) {
+        int v = prefs(c).getInt("start_page", 0);
+        return (v >= 0 && v < START_PAGE_LABELS.length) ? v : 0;
+    }
+
+    public static void setStartPage(Context c, int page) {
+        int v = (page >= 0 && page < START_PAGE_LABELS.length) ? page : 0;
+        prefs(c).edit().putInt("start_page", v).apply();
+    }
+
+    /** 呼号输入场景是否默认使用内嵌呼号专用键盘（默认开启）。 */
+    public static boolean useInlineCallsignKeyboard(Context c) {
+        return prefs(c).getBoolean("inline_callsign_kb", true);
+    }
+
+    public static void setUseInlineCallsignKeyboard(Context c, boolean v) {
+        prefs(c).edit().putBoolean("inline_callsign_kb", v).apply();
     }
 
     private static SharedPreferences prefs(Context c) {

@@ -18,6 +18,7 @@ public class QsoItem {
     public String rstRcvd = "";
     public String grid = "";
     public String power = "";
+    public String rig = ""; public String antenna = "";
 
     /** 转为临时 QslCard 视图（带呼号），用于复用 QslDb.isSameQso 精确匹配与 ADIF 导出。 */
     public QslCard toViewCard(String callsign) {
@@ -33,6 +34,8 @@ public class QsoItem {
         c.rstRcvd = rstRcvd == null ? "" : rstRcvd;
         c.gridsquare = grid == null ? "" : grid;
         c.power = power == null ? "" : power;
+        c.rig = rig == null ? "" : rig;
+        c.antenna = antenna == null ? "" : antenna;
         return c;
     }
 
@@ -50,6 +53,8 @@ public class QsoItem {
         q.rstRcvd = c.rstRcvd;
         q.grid = c.gridsquare;
         q.power = c.power;
+        q.rig = c.rig;
+        q.antenna = c.antenna;
         return q;
     }
 
@@ -67,6 +72,8 @@ public class QsoItem {
         q.rstRcvd = rstRcvd;
         q.grid = grid;
         q.power = power;
+        q.rig = rig;
+        q.antenna = antenna;
         return q;
     }
 

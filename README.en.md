@@ -4,31 +4,32 @@ A **QSL card album and QSO log companion** for amateur radio operators. Keep cal
 
 English | [简体中文](README.md)
 
-[![Release](https://img.shields.io/badge/Release-2.0-blue)](https://github.com/laowangbenzun/QSL-card-recorder/releases/tag/v2.0) [![Android](https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-green)](https://github.com/laowangbenzun/QSL-card-recorder/releases/latest) [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/badge/Release-2.3-blue)](https://github.com/laowangbenzun/QSL-card-recorder/releases/tag/v2.3) [![Android](https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-green)](https://github.com/laowangbenzun/QSL-card-recorder/releases/latest) [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-- **Fully offline, zero permissions declared**: `AndroidManifest.xml` declares **no `<uses-permission>` at all** — no Internet, camera or storage permissions requested. No accounts, no ads, no third-party analytics SDKs; everything stays in the app's private directory.
-- **Separate incoming & outgoing tracking**: links incoming and outgoing cards by **the same individual QSO**, never by blindly merging a whole callsign.
+- **Private local data & minimal permissions**: all business records stay in private app storage. Exactly **two** permissions are declared: `INTERNET` (only for opt-in AI voice logging and the Hitokoto quote line) and `RECORD_AUDIO` (only while you actively record voice). No camera, storage, contacts or location permissions; no accounts, ads or third-party analytics SDKs.
+- **Separate incoming & outgoing + dedicated QSO log tab**: links cards by **the same individual QSO**, never by blindly merging a callsign, plus a 4th bottom tab **QSO (通联)** for standalone contact logging.
+- **AI voice QSO logging (optional network)**: push-to-talk voice capsule or long-press Volume Down raw-audio recording. DeepSeek ASR + LLM with a station-callsign-aware prompt fills callsign, RST, frequency/band, mode, grid, QTH, rig, antenna, power and notes, with local-call near-duplicate protection and radio-model homophone correction.
 - **Multi-QSO cards (合卡)**: one physical QSL card can confirm multiple QSOs (`合卡×N`). Status is managed per physical card; ADIF export expands each QSO into its own record.
-- **Standard ADIF import / export**: ADIF 3.1.4 (`.adi`) interchange with desktop loggers such as Log4OM, HRD and N1MM+.
-- **Safe backup & restore**: one zip carries cards, extra QSO details and photos, with validation, automatic pre-import safety backup and transactional rollback. Backward compatible with 1.0 / 1.0.1 backups.
-- **HyperOS 4-inspired frosted-glass UI**: independent dark-mode switch (system / light / dark), horizontal swipe between tabs, spring-driven motion and real backdrop blur.
+- **Standard ADIF import / export & offline confirmation sync**: ADIF 3.1.4 (`.adi`) interchange with Log4OM, HRD and N1MM+, plus offline LoTW / eQSL confirmed-QSO reconciliation.
+- **Safe backup & restore**: one zip carries cards, extra QSO details, QSO log and photos, with validation, automatic pre-import safety backup and transactional rollback. Backward compatible with 1.0 / 1.0.1 / 2.0 backups.
+- **HyperOS 4-inspired frosted-glass UI**: independent dark-mode switch (system / light / dark), horizontal swipe across four tabs, spring-driven motion and real backdrop blur.
 
 > **Note on UI language:** the app's user interface is currently **Chinese** (Simplified). Menu names below include the Chinese labels in parentheses so you can find them on screen.
 
-**Latest stable release: 2.0 (versionCode 49)** → [Download QSL Card Recorder 2.0](https://github.com/laowangbenzun/QSL-card-recorder/releases/tag/v2.0) (asset label: `QSL卡片记录 2.0 正式版`, file: `QSL-Card-Recorder-2.0.apk`) ｜ [All releases](../../releases) ｜ [Changelog (中文)](CHANGELOG.md)
+**Latest stable release: 2.3 (versionCode 50)** → [Download QSL Card Recorder 2.3](https://github.com/laowangbenzun/QSL-card-recorder/releases/tag/v2.3) (file: `QSL-Card-Recorder-2.3.apk`, plus `.sha256` checksum) ｜ [All releases](../../releases) ｜ [Changelog (中文)](CHANGELOG.md)
 
-## What's new in 2.0
+## What's new in 2.3
 
-- **Multi-QSO cards**: attach extra confirmed QSOs to a single physical card. List badges show `合卡×N`, band/mode filters also match extra details, and ADIF export writes every QSO separately.
-- **ADIF log import & export**: standard ADIF 3.1.4 with scope selection, three import direction modes, and duplicate-safe field completion.
-- **Fuller QSO fields**: UTC `timeOn`, `RST_SENT` / `RST_RCVD`, Maidenhead grid (4/6/8-character validation), QTH, station callsign (`MY_CALLSIGN` tag), my grid, submode and TX power — plus automatic frequency ↔ band linking.
-- **Exact per-QSO incoming→outgoing linkage**: saving a new incoming card (or adding a front photo to one) updates only the matching QSO's outgoing card, never other contacts with the same callsign.
-- **HyperOS 4-inspired visuals & motion**: frosted glass cards with off-screen Gaussian backdrop blur, ambient aurora light pool, touch-following light, spring transitions and horizontal tab swiping.
-- **Dark-mode switch**: **Settings (设置) → Appearance (外观) → Theme (外观主题)** offers System / Light / Dark.
-- **UX polish**: dismissing the soft keyboard exits search mode automatically (no manual "Cancel" tap); a top-right **ⓘ** button in the full-screen photo viewer opens an **Image details (图片详情)** data sheet; saving a card pops a **"Saved successfully" (保存成功)** Toast.
-- **Privacy & license alignment**: zero-permission transparency, dual-location crash-log clearing with a 512 KB cap, in-app agreement viewer at any time, GPLv3-aligned IP/name clause, and release-only in-app changelog (test build logs archived separately in `CHANGELOG-TEST.md`).
+- **Dedicated QSO log (4th tab)**: four bottom tabs — Incoming (来卡) / Outgoing (去卡) / QSO (通联) / Settings (设置) — with horizontal swipe. A standalone `qsos` SQLite table stores contact logs with callsign, UTC date/time, frequency/band, mode, RST, grid, QTH, station call, rig, antenna and power, plus one-tap draft handoff to cards and `qsos.csv` in backup zips.
+- **AI voice logging & PTT**: local parser + DeepSeek dual engine; push-to-talk capsule and Volume-Down long-press raw PTT recording that never stops early while you are still holding the key; live transcript concatenation, voice command save/clear, and optional DeepSeek API key setup.
+- **Dynamic prompt & thinking effort**: prompt follows your station callsign and is fully visible in Settings with custom additions; Low / Medium / High thinking effort levels with reasoning summaries; voice recognition history keeps up to 100 text transcripts (raw audio is never written to disk).
+- **Own-call & radio homophone safeguards**: your own or look-alike callsigns are never forced into the worked-callsign field (offered as tappable alternatives instead); built-in radio brand/model homophone fixes such as Quansheng UV-K6 (泉盛 UVK6).
+- **Dedicated inline callsign keyboard**: total keyboard height matches stock IME height, offline history callsign autocomplete suggestions, auto-caps, long-press backspace repeat, key press bubbles and common suffix keys; switchable to system IME in Settings.
+- **Rig, antenna & power end-to-end**: `rig`, `antenna` and `power` flow through cards, multi-QSO details, QSO logs, defaults, backup CSV and ADIF (`MY_RIG` / `MY_ANTENNA` / `TX_PWR`); configurable default launch tab.
+- **QSO statistics & offline reconciliation**: frosted-glass stats dashboard (trend, band/mode/prefix distribution) and offline LoTW / eQSL `.adi` import that marks matching outgoing cards as confirmed only (never creates cards or overwrites photos, auto safety backup first).
+- **Hitokoto quote & UX polish**: daily-style quote pill on the home log (enabled by default, fetched once per app cold start, tap for offline local quotes, long-press for source, fully disableable in Settings); pressing Back in multi-select exits selection instead of closing the app; full-screen image details show the folder path and add a **Save to album (保存到相册)** button writing lossless originals to `Pictures/QSL卡片` with zero storage permissions; completed QSO page motions and About footer credit `powered by laowangbenzun`.
 
-> Upgrading from a 1.x release shows the **2.0 Welcome screen** automatically once after agreement confirmation. You can reopen it anytime via the banner at the top of Settings or **About (关于) → 2.0 新特性一览**.
+> Upgrading from official 2.0 (versionCode 49) to 2.3 (versionCode 50) shows the **2.3 Welcome screen** automatically once after agreement confirmation. Reopen it anytime via the banner at the top of Settings or **About (关于) → 2.3 新特性一览**.
 
 ## What it solves
 
@@ -42,23 +43,24 @@ Once paper QSL cards pile up, the usual questions are: whose reply has not arriv
 
 ### Install
 
-Download the release APK from [Releases](../../releases). The recommended current build is **[QSL 卡片记录 2.0](https://github.com/laowangbenzun/QSL-card-recorder/releases/tag/v2.0)** (`QSL-Card-Recorder-2.0.apk`). Building from source locally produces `build/QSL卡片记录-<version>.apk`.
+Download the release APK from [Releases](../../releases). The recommended current build is **[QSL 卡片记录 2.3](https://github.com/laowangbenzun/QSL-card-recorder/releases/tag/v2.3)** (`QSL-Card-Recorder-2.3.apk`). Building from source locally produces `build/QSL卡片记录-<version>.apk`.
 
 - **Requirement**: Android 7.0 (API 24) or newer.
-- **Upgrading from an official 1.0 / 1.0.1 release**: signed with the same official certificate, so 2.0 installs directly over it without data loss.
+- **Upgrading from an official 1.0 / 1.0.1 / 2.0 release**: signed with the same official certificate, so 2.3 installs directly over them without data loss (cards, photos and QSO logs are kept).
 - **Debug-signed test builds vs official builds**: test APKs built with a local debug keystore cannot directly overwrite an official-signed install (or vice versa). Export a backup zip first, uninstall, install the new APK and import the zip.
-- **Agreement**: first launch requires accepting the User Agreement & Privacy Policy. Upgrading to 2.0 re-confirms once because the policy text was updated (`Consent.VERSION = 3`). Later you can read it anytime via **Settings (设置) → Other (其他) → 用户协议与隐私政策** without changing consent, or revoke it via **撤回同意用户协议**.
+- **Agreement**: first launch requires accepting the User Agreement & Privacy Policy. Upgrading to 2.3 re-confirms once because the privacy policy text was updated (`Consent.VERSION = 5`). Later you can read it anytime via **Settings (设置) → Other (其他) → 用户协议与隐私政策** without changing consent, or revoke it via **撤回同意用户协议**.
 - **Uninstall wipes data**: all records live in private app storage; export a backup before uninstalling.
 
-### Three tabs (swipeable left/right)
+### Four tabs (swipeable left/right)
 
-The bottom bar has **Incoming (来卡)**, **Outgoing (去卡)** and **Settings (设置)**. Switch by tapping a tab or swiping horizontally across the page content.
+The bottom bar has **Incoming (来卡)**, **Outgoing (去卡)**, **QSO (通联)** and **Settings (设置)**. Switch by tapping a tab or swiping horizontally across the page content.
 
 | Tab | Purpose |
 | --- | --- |
 | Incoming (来卡) | Received cards: photos, QSO fields, extra QSO details |
 | Outgoing (去卡) | Mailing checklist: To send / Awaiting reply / Replied, 30-day reminder |
-| Settings (设置) | 2.0 highlights banner, theme, new-card defaults, backup & ADIF, runtime logs, agreement, about |
+| QSO (通联) | Standalone QSO log & quick entry (AI voice logging, Volume-key PTT), Hitokoto quote line |
+| Settings (设置) | 2.3 highlights banner, theme & Hitokoto toggle, QSO & card defaults, default launch tab, AI voice settings (prompt, thinking effort, voice history, DeepSeek key), inline keyboard toggle, backup & ADIF, runtime logs, agreement, about |
 
 ### Adding an incoming card & linkage rules
 
@@ -125,8 +127,8 @@ Found under **Settings (设置) → Data (数据)**:
 
 - **Export ADIF（导出 ADIF，.adi）**
   - Scope: `全部卡片（来卡 + 去卡）` (All), `仅来卡` (Incoming only), or `仅去卡` (Outgoing only).
-  - Saves via Android's Storage Access Framework (`ACTION_CREATE_DOCUMENT`) as standard **ADIF 3.1.4** (`ADIF_VER=3.1.4`, `PROGRAMID=QSLCardRecorder`, `PROGRAMVERSION=2.0`), ready to import into **Log4OM, HRD, N1MM+**, etc.
-  - Field mapping: `CALL`, `QSO_DATE` (`yyyyMMdd`), `TIME_ON` (`HHmm`), `BAND`, `FREQ`, `MODE` / `SUBMODE` (`USB`/`LSB` → `MODE=SSB` + `SUBMODE`), `RST_SENT`, `RST_RCVD`, `GRIDSQUARE`, `MY_GRIDSQUARE`, `QTH`, `MY_CALLSIGN` (station callsign tag written by this app), `TX_PWR`, `COMMENT`.
+  - Saves via Android's Storage Access Framework (`ACTION_CREATE_DOCUMENT`) as standard **ADIF 3.1.4** (`ADIF_VER=3.1.4`, `PROGRAMID=QSLCardRecorder`, `PROGRAMVERSION=2.3`), ready to import into **Log4OM, HRD, N1MM+**, etc.
+  - Field mapping: `CALL`, `QSO_DATE` (`yyyyMMdd`), `TIME_ON` (`HHmm`), `BAND`, `FREQ`, `MODE` / `SUBMODE` (`USB`/`LSB` → `MODE=SSB` + `SUBMODE`), `RST_SENT`, `RST_RCVD`, `GRIDSQUARE`, `MY_GRIDSQUARE`, `QTH`, `MY_CALLSIGN` (station callsign tag written by this app), `TX_PWR`, `MY_RIG` (rig), `MY_ANTENNA` (antenna), `COMMENT`; import also accepts `RIG` / `ANTENNA` aliases.
   - QSL states use the paper-card medium (`QSL_*_VIA=CARD`): received incoming card → `QSL_RCVD=Y`; replied outgoing card → `QSL_RCVD=Y`; mailed outgoing card → `QSL_SENT=Y` plus `QSLSDATE`; unmailed → `QSL_SENT=Q`. An app-specific tag `APP_QSLCR_CARDTYPE` (`IN`/`OUT`) also records direction.
   - Multi-QSO cards expand to individual `<EOR>` records. Records without UTC time are kept and counted in a post-export notice.
 - **Import ADIF（导入 ADIF，.adi / .adif）**
@@ -177,7 +179,7 @@ Empty backups (0 cards) are rejected to prevent accidental wiping.
 
 All business data lives in the app's private directory (`/data/data/com.laowangbenzun.qslcard/`) and is deleted on uninstall:
 
-- `databases/qsl.db`: `cards` table and `card_qsos` extra-details table
+- `databases/qsl.db`: `cards` table, `card_qsos` extra-details table and standalone `qsos` log table
 - `files/cards/`: full-size photos (1600 px long edge on import)
 - `files/safety-backup/last-import-safety.zip`: most recent pre-import safety backup (one copy, not re-packed into normal backups)
 - `files/crash-log.txt`: crash log (capped at 512 KB with truncation)
@@ -185,11 +187,11 @@ All business data lives in the app's private directory (`/data/data/com.laowangb
 
 If external app-specific storage is available (`Android/data/com.laowangbenzun.qslcard/files/`), a second copy of the crash log is written to `crash-log.txt` there as well. **Clearing logs in Settings → Other → Runtime logs (设置 → 其他 → 运行日志 → 清空日志) deletes both copies.** Logs contain only exception stack traces, app state and device brand/model/Android version — never uploaded anywhere.
 
-**How does it take photos, pick images and save files with zero permissions?**
+**Which permissions are declared, and why do photos, file picking and saving to album need none?**
 
-- No `CAMERA`, `READ/WRITE_EXTERNAL_STORAGE` or `INTERNET` permission is declared, and `allowBackup="false"` blocks ADB backup extraction of private data.
+- Only `INTERNET` (for user-initiated AI voice logging and the Hitokoto line) and `RECORD_AUDIO` (only while you actively hold to talk or long-press volume PTT) are declared. **No** `CAMERA` or `READ/WRITE_EXTERNAL_STORAGE` permissions are declared, and `allowBackup="false"` blocks ADB backup extraction of private data. Raw audio is processed in memory and never saved as a file.
 - **Camera**: uses a system camera intent. On **Android 10 (API 29)+** you can shoot directly inside the app flow: the temporary public-gallery file is imported into private storage and its temporary original is cleaned up afterwards (in the rare case the process is force-killed mid-import, an un-imported temporary photo could remain in the gallery for manual deletion). On **Android 7.0–9.0 (API 24–28)**, take the picture with your system camera app first, then pick it from the album inside the app.
-- **Picking images / exporting backup or ADIF**: uses Android's Storage Access Framework (`ACTION_GET_CONTENT` / `ACTION_CREATE_DOCUMENT`), where you explicitly grant access to just the single file you pick or create.
+- **Picking images / exporting files / Save to album**: picking and exporting use Android's Storage Access Framework (`ACTION_GET_CONTENT` / `ACTION_CREATE_DOCUMENT`) for the single file you choose. **Save to album** writes via `MediaStore` to `Pictures/QSL卡片` without permission on Android 10+, and falls back to the system save-as dialog on Android 7–9 — no broad storage permission required.
 
 ### Backup zip layout & CSV columns
 
@@ -197,27 +199,29 @@ If external app-specific storage is available (`Android/data/com.laowangbenzun.q
 qsl-backup-xxxxxxxx-xxxxxx.zip
 ├── qsl-cards.csv        # main card table (UTF-8 with BOM, opens in Excel)
 ├── extra_qsos.csv       # multi-QSO extra details (UTF-8 with BOM)
+├── qsos.csv             # standalone QSO log (preserved if absent when restoring older backups)
 └── photos/
     ├── 12-front.jpg
     └── 12-back.jpg
 ```
 
-`qsl-cards.csv` has **26 columns** (read by column name):
+`qsl-cards.csv` has **28 columns** (read by column name):
 
 ```
-id,callsign,type,category,contact_type,contact,date,band,mode,freq,status,notes,front,back,created,updated,sent_at,time_on,rst_sent,rst_rcvd,gridsquare,qth,my_callsign,my_grid,submode,power
+id,callsign,type,category,contact_type,contact,date,band,mode,freq,status,notes,front,back,created,updated,sent_at,time_on,rst_sent,rst_rcvd,gridsquare,qth,my_callsign,my_grid,submode,power,rig,antenna
 ```
 
-`extra_qsos.csv` has **11 columns**:
+`extra_qsos.csv` has **13 columns**:
 
 ```
-card_id,band,mode,submode,freq,date,time_on,rst_sent,rst_rcvd,grid,power
+card_id,band,mode,submode,freq,date,time_on,rst_sent,rst_rcvd,grid,power,rig,antenna
 ```
 
-- `extra_qsos.csv` links to `qsl-cards.csv` via `card_id` → `id`.
+- `extra_qsos.csv` links to `qsl-cards.csv` via `card_id` → `id`; `qsos.csv` stores the standalone QSO log entries.
+- `rig` and `antenna` hold rig name and antenna name; `power` is TX power in watts.
 - `status` applies only to outgoing cards (待寄出 / 待回卡 / 已回卡); `sent_at` is the sent timestamp in epoch milliseconds.
 - `front` / `back` are relative names inside `photos/` (blank when absent). Legacy 1.0 absolute paths also work by falling back to `<id>-front.jpg` / `<id>-back.jpg`.
-- **Backward compatibility**: 1.0 / 1.0.1 backups without `extra_qsos.csv` or without the new QSO columns still import normally — extra details default to empty and new columns default to blank (missing `sent_at` falls back to the updated timestamp). Grid strings are normalized on import.
+- **Backward compatibility**: 1.0 / 1.0.1 / 2.0 backups missing `qsos.csv` keep your existing local QSO log (with dangling card links cleared); backups missing `extra_qsos.csv` or newer columns also import normally — missing fields default to blank. Grid strings are normalized on import.
 
 ## Building from source
 
@@ -249,7 +253,7 @@ cd QSL-card-recorder
 ./build.sh
 ```
 
-Output: `build/QSL卡片记录-<version>.apk` (e.g. `build/QSL卡片记录-2.0.apk`), along with a `.sha256` checksum file.
+Output: `build/QSL卡片记录-<version>.apk` (e.g. `build/QSL卡片记录-2.3.apk`), along with a `.sha256` checksum file.
 
 ### Signing
 
@@ -305,7 +309,7 @@ Requires JDK 17+, Maven (`mvn`) and `aapt`; downloads test dependencies on first
 ## Project layout
 
 ```
-AndroidManifest.xml            # manifest (versionCode 49 / 2.0, zero <uses-permission>)
+AndroidManifest.xml            # manifest (versionCode 50 / 2.3, only INTERNET & RECORD_AUDIO permissions)
 build.sh                       # full build (aapt → javac → d8 → package → align → sign)
 CHANGELOG.md                   # release-only changelog
 CHANGELOG-TEST.md              # archived development test-build changelogs
@@ -313,17 +317,17 @@ LICENSE                        # GNU GPL v3.0
 res/                           # icons, animations, interpolators, night resources, styles
 tests/                         # JUnit4 + Robolectric tests and runner
 src/com/laowangbenzun/qslcard/
-├── MainActivity.java          # three tabs + horizontal swipe, search/filter, batch & merge, ADIF activity results
+├── MainActivity.java          # four tabs (incoming/outgoing/QSO/settings) + horizontal swipe, search/filter, batch & merge, ADIF callbacks
 ├── EditCardActivity.java      # create/edit card, extra QSO editor, photo import, freq-band & same-QSO linkage
 ├── CardDetailActivity.java    # card details and multi-QSO detail list
-├── ImageViewerActivity.java   # full-screen viewer with top-right Image details sheet
+├── ImageViewerActivity.java   # full-screen viewer with Image details sheet, folder path and Save to album
 ├── ZoomImageView.java         # pinch zoom and pan
-├── WelcomeActivity.java       # 2.0 release welcome screen
-├── AboutActivity.java         # About page (version, author, GPL, 2.0 highlights, release changelog)
+├── WelcomeActivity.java       # 2.3 release welcome screen
+├── AboutActivity.java         # About page (version, author, GPL, 2.3 highlights, release changelog)
 ├── AgreementActivity.java     # User Agreement & Privacy Policy (consent or view-only mode)
-├── Consent.java               # agreement consent state and version (VERSION = 3)
+├── Consent.java               # agreement consent state and version (VERSION = 5)
 ├── LogActivity.java           # runtime/crash log viewer, copy and dual-location clear
-├── SettingsPanel.java         # Settings: theme, defaults, backup & ADIF, logs, agreement, about
+├── SettingsPanel.java         # Settings: theme & Hitokoto, defaults & launch tab, AI voice, keyboard, backup & ADIF, agreement, about
 ├── QslDb.java                 # SQLite database, migrations, same-QSO matching & transactional merge
 ├── QslCard.java               # card model with extended QSO fields
 ├── QsoItem.java               # extra QSO detail model (#2..N on a card)
@@ -389,3 +393,4 @@ The source code is released under **GNU General Public License v3.0 (or later)**
 The name **"QSL卡片记录" (QSL Card Recorder)** and official branding belong to the author BH6TJU. Please do not pass off modified builds as official releases or imply official endorsement without permission.
 
 By submitting a pull request you agree to license your contribution under GPLv3.
+

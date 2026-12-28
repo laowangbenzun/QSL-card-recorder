@@ -48,6 +48,21 @@ public final class QsoTime {
         return String.format(Locale.US, "%02d:%02d", c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE));
     }
 
+    /** 把任意 UTC epoch 毫秒折算为“UTC 年月日对应的本地零点 epoch”（与 date 列存储约定一致）。 */
+    public static long dayLocalEpochFromUtcMs(long utcMs) {
+        Calendar u = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+        u.setTimeInMillis(utcMs);
+        Calendar local = Calendar.getInstance();
+        local.clear();
+        local.set(u.get(Calendar.YEAR), u.get(Calendar.MONTH), u.get(Calendar.DAY_OF_MONTH), 0, 0, 0);
+        return local.getTimeInMillis();
+    }
+
+    /** 当前 UTC 日期对应的本地零点 epoch。 */
+    public static long currentUtcDayLocalEpoch() {
+        return dayLocalEpochFromUtcMs(System.currentTimeMillis());
+    }
+
     /**
      * 把“通联日期”（本地零点 epoch，格式化出 yyyy-MM-dd 作为卡片上的 UTC 日期）与 UTC HH:mm
      * 换算为 UTC epoch 毫秒；缺时间或非法返回 0。

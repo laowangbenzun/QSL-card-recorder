@@ -80,12 +80,12 @@ public class AboutActivity extends BasePage {
         name.setPadding(0, dp(12), 0, 0);
         content.addView(name, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView ver = text("版本 " + versionName() + " \u00b7 本地存储，不联网", 12.5f, p.sub);
+        TextView ver = text("版本 " + versionName() + " \u00b7 语音速记可选联网 · 一言可关闭", 12.5f, p.sub);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(6), 0, dp(16));
         content.addView(ver, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView whatsNewBtn = Ui.primaryButton(this, p, "2.0 新特性一览");
+        TextView whatsNewBtn = Ui.primaryButton(this, p, "2.3 新特性一览");
         whatsNewBtn.setTextSize(14.5f);
         whatsNewBtn.setPadding(dp(16), dp(11), dp(16), dp(11));
         whatsNewBtn.setOnClickListener(new View.OnClickListener() {
@@ -101,7 +101,7 @@ public class AboutActivity extends BasePage {
         LinearLayout descCard = card();
         TextView desc = text("为业余无线电爱好者准备的 QSL 卡片收藏册。"
                 + "记录呼号、通联日期、波段、模式和卡片正反面照片，方便日后查找与回卡。"
-                + "所有数据只保存在本机，不上传任何服务器。", 14, p.text);
+                + "卡片与通联数据只保存在本机；仅在你主动使用 AI 语音速记或点击测试连接时，才会按所选模式调用第三方语音识别或大模型接口。", 14, p.text);
         desc.setLineSpacing(dp(4), 1f);
         desc.setPadding(dp(16), dp(14), dp(16), dp(14));
         descCard.addView(desc, new LinearLayout.LayoutParams(-1, -2));
@@ -163,6 +163,15 @@ public class AboutActivity extends BasePage {
         for (Changelog.Entry e : Changelog.ALL) {
             content.addView(entryCard(e), new LinearLayout.LayoutParams(-1, -2));
         }
+
+        // 页面底部居中标灰署名（版本小字保持原样，不影响既有合规说明断言）
+        TextView poweredBy = text("powered by laowangbenzun", 12f, p.sub);
+        poweredBy.setGravity(Gravity.CENTER);
+        poweredBy.setAlpha(0.85f);
+        poweredBy.setLetterSpacing(0.04f);
+        poweredBy.setTag("aboutPoweredBy");
+        poweredBy.setPadding(0, dp(26), 0, dp(12));
+        content.addView(poweredBy, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private View entryCard(Changelog.Entry e) {

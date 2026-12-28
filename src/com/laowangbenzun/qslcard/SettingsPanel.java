@@ -55,7 +55,7 @@ public class SettingsPanel extends LinearLayout {
         addView(secTheme);
         addView(buildThemeCard(), new LinearLayout.LayoutParams(-1, -2));
 
-        TextView sec = Ui.sectionHeader(a, p, "新建卡片的默认值");
+        TextView sec = Ui.sectionHeader(a, p, "通联与卡片默认值");
         sec.setPadding(dp(4), dp(10), 0, dp(8));
         addView(sec);
 
@@ -134,12 +134,96 @@ public class SettingsPanel extends LinearLayout {
                 Defaults.setMyGrid(a, g != null ? g : v);
             }
         }));
+        card.addView(divider());
+        card.addView(editRow("默认设备名称", "如 泉盛 UV-K6", Defaults.rig(a), new OnTextSave() {
+            public void save(String v) {
+                Defaults.setRig(a, v);
+            }
+        }));
+        card.addView(divider());
+        card.addView(editRow("默认天线名称", "如 八木 / 钻石 SG-7900", Defaults.antenna(a), new OnTextSave() {
+            public void save(String v) {
+                Defaults.setAntenna(a, v);
+            }
+        }));
+        card.addView(divider());
+        card.addView(editRow("默认功率 (W)", "如 10", Defaults.power(a), new OnTextSave() {
+            public void save(String v) {
+                Defaults.setPower(a, v);
+            }
+        }, InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL));
 
-        TextView hint = text("新建卡片时会自动填入这些值，在编辑页里仍可随时改。频率单位 MHz，例如 14.270。",
+        TextView hint = text("新建卡片和「通联」记录 QSO 都会使用这组默认值（QSO 频率留空时自动补该波段参考频率）。波段/频率/模式/本方呼号设置是唯一默认来源；通联保存时会把当前填写的设备、天线和功率记为默认设备/天线/功率供下一笔沿用，也可在这里直接修改。频率单位 MHz，例如 14.270。",
                 13, p.sub);
         hint.setPadding(dp(6), dp(12), dp(6), 0);
         hint.setLineSpacing(dp(3), 1f);
         addView(hint);
+
+        // 启动与输入：冷启动默认打开页面 + 呼号内嵌专用键盘开关
+        {
+            TextView secIo = Ui.sectionHeader(a, p, "启动与输入");
+            secIo.setPadding(dp(4), dp(22), 0, dp(8));
+            addView(secIo);
+            LinearLayout ioCard = Ui.glassCard(a, p, 24, true);
+            addView(ioCard, new LinearLayout.LayoutParams(-1, -2));
+
+            final TextView startPageValue = text(Defaults.START_PAGE_LABELS[Defaults.startPage(a)], 15, p.sub);
+            ioCard.addView(row("启动时打开的页面", startPageValue, new View.OnClickListener() {
+                public void onClick(View v) {
+                    int cur = Defaults.startPage(a);
+                    android.app.AlertDialog dlg = Ui.dialog(a)
+                            .setTitle("启动时打开的页面")
+                            .setSingleChoiceItems(Defaults.START_PAGE_LABELS, cur, new DialogInterface.OnClickListener() {
+                                public void onClick(DialogInterface d, int which) {
+                                    d.dismiss();
+                                    Defaults.setStartPage(a, which);
+                                    startPageValue.setText(Defaults.START_PAGE_LABELS[which]);
+                                }
+                            })
+                            .setNegativeButton("取消", null)
+                            .create();
+                    dlg.show();
+                }
+            }));
+
+            ioCard.addView(divider());
+            ioCard.addView(toggleRow("主页一言签名", Defaults.hitokotoEnabled(a), new OnBoolToggle() {
+                public void onToggle(boolean on) {
+                    Defaults.setHitokotoEnabled(a, on);
+                    if (on && HitokotoManager.currentItem(a) == null) HitokotoManager.nextLocalFallback(a);
+                    if (onDataChanged != null) onDataChanged.run();
+                }
+            }));
+
+            ioCard.addView(divider());
+            final TextView kbModeValue = text(Defaults.useInlineCallsignKeyboard(a) ? "内嵌呼号键盘" : "系统输入法", 15, p.sub);
+            ioCard.addView(row("呼号输入键盘", kbModeValue, new View.OnClickListener() {
+                public void onClick(View v) {
+                    final String[] opts = {"内嵌呼号键盘（推荐）", "系统输入法"};
+                    int cur = Defaults.useInlineCallsignKeyboard(a) ? 0 : 1;
+                    android.app.AlertDialog dlg = Ui.dialog(a)
+                            .setTitle("呼号输入键盘")
+                            .setSingleChoiceItems(opts, cur, new DialogInterface.OnClickListener() {
+                                public void onClick(DialogInterface d, int which) {
+                                    d.dismiss();
+                                    Defaults.setUseInlineCallsignKeyboard(a, which == 0);
+                                    kbModeValue.setText(opts[which]);
+                                    CallsignKeyboardController.hide(a);
+                                }
+                            })
+                            .setNegativeButton("取消", null)
+                            .create();
+                    dlg.show();
+                }
+            }));
+
+            TextView ioHint = text("「主页一言签名」默认开启：每次应用启动向公益接口一言（v1.hitokoto.cn）获取一次公开短句（诗词/哲学/文学，≤20 字）显示在主页副标题，不发送任何个人信息；同次运行切页、横滑、点按均不重复联网。点按副标题换本地寄语，长按查看出处与原文链接。关闭开关后恢复默认副标题且不再发起该请求。\n\n内嵌呼号键盘在呼号框聚焦时自动弹出（含 A–Z / 0–9 / 斜杠与一键 /P），不会蹦中文联想；键盘顶部可随时一键切回系统输入法，或在此统一关闭。", 13, p.sub);
+            ioHint.setPadding(dp(6), dp(12), dp(6), 0);
+            ioHint.setLineSpacing(dp(3), 1f);
+            addView(ioHint);
+        }
+
+        buildVoiceSettingsSection();
 
         TextView secData = Ui.sectionHeader(a, p, "数据");
         secData.setPadding(dp(4), dp(22), 0, dp(8));
@@ -183,6 +267,20 @@ public class SettingsPanel extends LinearLayout {
                 new View.OnClickListener() {
                     public void onClick(View v) {
                         pickImportAdif();
+                    }
+                }), safetyIndex++);
+        dataCard.addView(divider(), safetyIndex);
+        dataCard.addView(row("ADIF 对账回填（仅更新回卡）", text("LoTW / eQSL", 12.5f, p.sub),
+                new View.OnClickListener() {
+                    public void onClick(View v) {
+                        try {
+                            Intent it = new Intent(a, StatsActivity.class);
+                            it.putExtra("auto_pick_adif", true);
+                            a.startActivity(it);
+                            a.overridePendingTransition(R.anim.hyper_open_in, R.anim.fade_out);
+                        } catch (Exception e) {
+                            android.widget.Toast.makeText(a, "暂时无法打开对账页面", android.widget.Toast.LENGTH_SHORT).show();
+                        }
                     }
                 }), safetyIndex);
         refreshSafetyRow();
@@ -745,11 +843,517 @@ public class SettingsPanel extends LinearLayout {
                 .show();
     }
 
+
+    // ===================== AI 语音速记设置分组 =====================
+
+    private interface OnBoolToggle {
+        void onToggle(boolean on);
+    }
+
+    private interface OnPlainTextSave {
+        void save(String value);
+    }
+
+    private void buildVoiceSettingsSection() {
+        TextView secVoice = Ui.sectionHeader(a, p, "AI 语音速记");
+        secVoice.setPadding(dp(4), dp(22), 0, dp(8));
+        addView(secVoice);
+
+        LinearLayout vCard = Ui.glassCard(a, p, 24, true);
+        addView(vCard, new LinearLayout.LayoutParams(-1, -2));
+
+        // 1. 语音录入模式三选一
+        final String[] shortLabels = {"AI 原声直传（推荐）", "系统听写 + AI 纠错", "纯本地离线（免 Key）"};
+        final TextView modeVal = text(shortLabels[VoiceQsoSettings.voiceMode(a)], 15, p.sub);
+        // 语音专用本方呼号锚点：与「我的默认呼号」同一存储键，在此直填方便语音纠错与近形本台剔除
+        final TextView ownVoiceTip = text("", 12, p.sub);
+        ownVoiceTip.setPadding(dp(18), 0, dp(18), dp(8));
+        updateOwnVoiceTip(ownVoiceTip);
+        vCard.addView(editRow("语音本方呼号", "本台呼号", Defaults.stationCallsign(a), new OnTextSave() {
+            public void save(String v) {
+                Defaults.setStationCallsign(a, v);
+                updateOwnVoiceTip(ownVoiceTip);
+            }
+        }));
+        vCard.addView(ownVoiceTip);
+        vCard.addView(divider());
+        vCard.addView(row("语音录入模式", modeVal, new View.OnClickListener() {
+            public void onClick(View v) {
+                final int cur = VoiceQsoSettings.voiceMode(a);
+                String[] descItems = {
+                        "AI 原声直传（DeepSeek 双步 · 推荐）",
+                        "系统听写 + AI 纠错（兼容自定义模型）",
+                        "纯本地离线（系统听写 + 本地规则 · 免 Key）"
+                };
+                android.app.AlertDialog dlg = Ui.dialog(a)
+                        .setTitle("语音录入模式")
+                        .setSingleChoiceItems(descItems, cur, new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int which) {
+                                d.dismiss();
+                                VoiceQsoSettings.setVoiceMode(a, which);
+                                modeVal.setText(shortLabels[which]);
+                            }
+                        })
+                        .setNegativeButton("取消", null)
+                        .create();
+                dlg.show();
+            }
+        }));
+        vCard.addView(divider());
+
+        // 2. API Key（密码遮罩，大小写敏感，绝不自动大写）
+        final EditText keyInput = new EditText(a);
+        keyInput.setHint("粘贴 sk-... API Key");
+        keyInput.setHintTextColor(p.sub);
+        keyInput.setTextColor(p.text);
+        keyInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        keyInput.setMaxLines(1);
+        keyInput.setGravity(Gravity.CENTER_VERTICAL);
+        keyInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        keyInput.setTransformationMethod(android.text.method.PasswordTransformationMethod.getInstance());
+        keyInput.setText(VoiceQsoSettings.apiKey(a));
+        styleInlineInput(keyInput);
+
+        final TextView eyeBtn = text("显示", 12f, p.accent);
+        eyeBtn.setGravity(Gravity.CENTER);
+        eyeBtn.setBackground(fieldDrawable(false));
+        eyeBtn.setTag(Boolean.valueOf(false));
+        Motion.pressFeedback(eyeBtn, 0.94f);
+        eyeBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                boolean shown = (Boolean) eyeBtn.getTag();
+                if (!shown) {
+                    keyInput.setTransformationMethod(null);
+                    eyeBtn.setText("隐藏");
+                    eyeBtn.setTag(Boolean.valueOf(true));
+                } else {
+                    keyInput.setTransformationMethod(android.text.method.PasswordTransformationMethod.getInstance());
+                    eyeBtn.setText("显示");
+                    eyeBtn.setTag(Boolean.valueOf(false));
+                }
+                keyInput.setSelection(keyInput.getText().length());
+            }
+        });
+
+        final TextView keySummary = text("", 11.5f, p.sub);
+        keyInput.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a1, int b, int c) { }
+            public void onTextChanged(CharSequence s, int a1, int b, int c) { }
+            public void afterTextChanged(Editable s) {
+                VoiceQsoSettings.setApiKey(a, s.toString().trim());
+                refreshVoiceKeySummary(keySummary);
+            }
+        });
+        refreshVoiceKeySummary(keySummary);
+
+        LinearLayout keyRow = new LinearLayout(a);
+        keyRow.setOrientation(HORIZONTAL);
+        keyRow.setGravity(Gravity.CENTER_VERTICAL);
+        keyRow.setPadding(dp(18), dp(8), dp(14), dp(8));
+        keyRow.setMinimumHeight(dp(52));
+        keyRow.addView(text("API Key", 14.5f, p.text), new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout.LayoutParams kLp = new LinearLayout.LayoutParams(dp(126), dp(38));
+        kLp.rightMargin = dp(6);
+        keyRow.addView(keyInput, kLp);
+        keyRow.addView(eyeBtn, new LinearLayout.LayoutParams(dp(44), dp(32)));
+        vCard.addView(keyRow);
+        vCard.addView(divider());
+
+        // 3. 接口地址 Base URL
+        final EditText baseInput = plainSettingInput("https://api.deepseek.com", VoiceQsoSettings.baseUrl(a), 11.5f);
+        baseInput.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a1, int b, int c) { }
+            public void onTextChanged(CharSequence s, int a1, int b, int c) { }
+            public void afterTextChanged(Editable s) {
+                VoiceQsoSettings.setBaseUrl(a, s.toString().trim());
+            }
+        });
+        vCard.addView(plainInputRow("接口地址", baseInput, dp(202)));
+        vCard.addView(divider());
+
+        // 4. 纠错模型 Model
+        final EditText modelInput = plainSettingInput("deepseek-flash", VoiceQsoSettings.model(a), 13f);
+        modelInput.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a1, int b, int c) { }
+            public void onTextChanged(CharSequence s, int a1, int b, int c) { }
+            public void afterTextChanged(Editable s) {
+                VoiceQsoSettings.setModel(a, s.toString().trim());
+            }
+        });
+        vCard.addView(plainInputRow("纠错模型", modelInput, dp(168)));
+        vCard.addView(divider());
+
+        // 5. 测试连接 + 恢复默认
+        final TextView testStatus = text("点右侧验证 Key 与接口是否可用", 12f, p.sub);
+        testStatus.setMaxLines(2);
+        LinearLayout testRow = new LinearLayout(a);
+        testRow.setOrientation(HORIZONTAL);
+        testRow.setGravity(Gravity.CENTER_VERTICAL);
+        testRow.setPadding(dp(18), dp(10), dp(14), dp(10));
+        testRow.setMinimumHeight(dp(56));
+        testRow.addView(testStatus, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        final TextView resetBtn = smallVoiceBtn("默认", false);
+        resetBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                baseInput.setText(VoiceQsoSettings.DEFAULT_BASE_URL);
+                baseInput.setSelection(baseInput.getText().length());
+                modelInput.setText(VoiceQsoSettings.DEFAULT_MODEL);
+                modelInput.setSelection(modelInput.getText().length());
+                VoiceQsoSettings.setBaseUrl(a, VoiceQsoSettings.DEFAULT_BASE_URL);
+                VoiceQsoSettings.setModel(a, VoiceQsoSettings.DEFAULT_MODEL);
+                testStatus.setText("已恢复 DeepSeek 默认接口与模型");
+                testStatus.setTextColor(p.sub);
+                Toast.makeText(a, "已恢复 DeepSeek 默认配置", Toast.LENGTH_SHORT).show();
+            }
+        });
+        LinearLayout.LayoutParams rbLp = new LinearLayout.LayoutParams(dp(48), dp(32));
+        rbLp.leftMargin = dp(8);
+        testRow.addView(resetBtn, rbLp);
+
+        final TextView testBtn = smallVoiceBtn("测试连接", true);
+        testBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                final String k = keyInput.getText() != null ? keyInput.getText().toString().trim() : "";
+                final String u = baseInput.getText() != null ? baseInput.getText().toString().trim() : "";
+                final String m = modelInput.getText() != null ? modelInput.getText().toString().trim() : "";
+                if (k.length() == 0) {
+                    testStatus.setText("请先粘贴你的 API Key 再测试连接");
+                    testStatus.setTextColor(p.warn);
+                    return;
+                }
+                VoiceQsoSettings.setApiKey(a, k);
+                VoiceQsoSettings.setBaseUrl(a, u);
+                VoiceQsoSettings.setModel(a, m);
+                testBtn.setEnabled(false);
+                testBtn.setAlpha(0.6f);
+                testBtn.setText("测试中");
+                testStatus.setText("正在请求接口验证 Key，请稍候…");
+                testStatus.setTextColor(p.accent);
+                new Thread(new Runnable() {
+                    public void run() {
+                        String okMsg = null;
+                        String errMsg = null;
+                        try {
+                            okMsg = AiVoiceEngine.testConnection(
+                                    new AiVoiceEngine.DefaultHttpTransport(), u, k, m);
+                        } catch (Exception e) {
+                            errMsg = e.getMessage() != null ? e.getMessage() : "连接失败";
+                        }
+                        final String fOk = okMsg;
+                        final String fErr = errMsg;
+                        a.runOnUiThread(new Runnable() {
+                            public void run() {
+                                if (!uiAlive()) return;
+                                testBtn.setEnabled(true);
+                                testBtn.setAlpha(1f);
+                                testBtn.setText("测试连接");
+                                if (fOk != null) {
+                                    testStatus.setText(fOk);
+                                    testStatus.setTextColor(p.ok);
+                                    Toast.makeText(a, "语音 AI 接口连接成功", Toast.LENGTH_SHORT).show();
+                                } else {
+                                    String shortErr = fErr != null && fErr.length() > 64
+                                            ? fErr.substring(0, 64) + "…" : fErr;
+                                    testStatus.setText(shortErr);
+                                    testStatus.setTextColor(p.danger);
+                                    Toast.makeText(a, fErr, Toast.LENGTH_LONG).show();
+                                }
+                                refreshVoiceKeySummary(keySummary);
+                            }
+                        });
+                    }
+                }).start();
+            }
+        });
+        LinearLayout.LayoutParams tbLp = new LinearLayout.LayoutParams(dp(82), dp(32));
+        tbLp.leftMargin = dp(6);
+        testRow.addView(testBtn, tbLp);
+        vCard.addView(testRow);
+        vCard.addView(divider());
+
+        // 6. 三个功能开关
+        vCard.addView(toggleRow("音量键 PTT（按住说话）", VoiceQsoSettings.volumePttEnabled(a),
+                new OnBoolToggle() {
+                    public void onToggle(boolean on) { VoiceQsoSettings.setVolumePttEnabled(a, on); }
+                }));
+        vCard.addView(divider());
+        vCard.addView(toggleRow("点按录音静音自动结束", VoiceQsoSettings.autoStopOnSilence(a),
+                new OnBoolToggle() {
+                    public void onToggle(boolean on) { VoiceQsoSettings.setAutoStopOnSilence(a, on); }
+                }));
+        vCard.addView(divider());
+        vCard.addView(toggleRow("识别后自动保存 QSO", VoiceQsoSettings.autoSaveQso(a),
+                new OnBoolToggle() {
+                    public void onToggle(boolean on) { VoiceQsoSettings.setAutoSaveQso(a, on); }
+                }));
+        vCard.addView(divider());
+        vCard.addView(buildThinkingEffortRow());
+        vCard.addView(divider());
+        vCard.addView(row("AI 纠错提示词", text("查看全文 ›", 13.5f, p.sub), new View.OnClickListener() {
+            public void onClick(View v) { showVoicePromptDialog(); }
+        }));
+        vCard.addView(divider());
+        voiceHistoryCountVal = text("", 13.5f, p.sub);
+        refreshVoiceHistoryRowCount();
+        vCard.addView(row("语音识别记录", voiceHistoryCountVal, new View.OnClickListener() {
+            public void onClick(View v) {
+                try {
+                    a.startActivity(new android.content.Intent(a, VoiceHistoryActivity.class));
+                } catch (Exception e) {
+                    android.widget.Toast.makeText(a, "暂时无法打开语音识别记录", android.widget.Toast.LENGTH_SHORT).show();
+                }
+            }
+        }));
+
+        // Key 脱敏摘要小字（不显示完整 Key）
+        keySummary.setPadding(dp(6), dp(10), dp(6), 0);
+        addView(keySummary);
+
+        TextView vHint = text("使用说明：在「通联」页点录入卡右上角「语音」胶囊即可说话，说完停顿约 1.1 秒自动识别，或点「完成」立即结束；开启音量键 PTT 后，在通联页按住手机音量键说话、松手即识别（此时音量键用作对讲键，临时调音量可在此关闭开关）。\n\n"
+                + "AI 原声直传使用 DeepSeek 官方接口（同一 Key 同时支持 ASR 语音识别与 V4.1 Flash 纠错）；切换接口地址为其它 OpenAI 兼容服务（如 Kimi）时，会自动改用系统听写拿文字再交该模型纠错。未填 Key 时自动回退系统听写 + 本地谐音规则。\n\n"
+                + "提示词与安全：给 AI 的本方呼号每次实时读取面板「本方呼号」（空则取「我的默认呼号」），自动剔除双方互报中的本方呼号。API Key 仅保存在本机私有配置，不随 ZIP 备份或 ADIF 导出；录音仅在内存中处理、不落盘；语音识别记录只保存本机文字与解析结果（开启思考时一并保存思维链文字），可随时在上方「语音识别记录」查看或清空。开启低档/高档思考仅作用于第二步 AI 纠错，不改变原声听写环节。",
+                13, p.sub);
+        vHint.setPadding(dp(6), dp(10), dp(6), 0);
+        vHint.setLineSpacing(dp(3), 1f);
+        addView(vHint);
+    }
+
+    private TextView voiceHistoryCountVal;
+
+    private View buildThinkingEffortRow() {
+        final TextView val = text(VoiceQsoSettings.THINKING_EFFORT_SHORT[VoiceQsoSettings.thinkingEffortIndex(a)] + " ›", 13.5f, p.sub);
+        return row("AI 思考强度", val, new View.OnClickListener() {
+            public void onClick(View v) {
+                showThinkingEffortDialog(val);
+            }
+        });
+    }
+
+    /** 弹出 AI 思考强度三档选择（默认选中当前档位；选择后立即持久化并刷新行显示）。 */
+    void showThinkingEffortDialog(final TextView valueView) {
+        final int cur = VoiceQsoSettings.thinkingEffortIndex(a);
+        String[] items = new String[3];
+        for (int i = 0; i < 3; i++) {
+            items[i] = VoiceQsoSettings.THINKING_EFFORT_LABELS[i] + "\n" + VoiceQsoSettings.THINKING_EFFORT_HINTS[i];
+        }
+        android.app.AlertDialog dlg = Ui.dialog(a)
+                .setTitle("AI 思考强度（仅影响 AI 纠错环节）")
+                .setSingleChoiceItems(items, cur, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        String eff = VoiceQsoSettings.THINKING_EFFORT_KEYS[which];
+                        VoiceQsoSettings.setThinkingEffort(a, eff);
+                        if (valueView != null) {
+                            valueView.setText(VoiceQsoSettings.THINKING_EFFORT_SHORT[which] + " ›");
+                        }
+                        d.dismiss();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .create();
+        dlg.show();
+    }
+
+    void showThinkingEffortDialog() {
+        showThinkingEffortDialog(null);
+    }
+
+    void refreshVoiceHistoryRowCount() {
+        if (voiceHistoryCountVal != null) {
+            int n = VoiceHistoryStore.count(a);
+            voiceHistoryCountVal.setText(n + " 条 ›");
+        }
+    }
+
+    /** 生成当前设置下预览用的完整 System Prompt（随「语音本方呼号/默认呼号」与默认波段频率实时变化）。 */
+    String buildVoicePromptForPreview() {
+        VoiceQsoParser.Hints h = new VoiceQsoParser.Hints();
+        h.ownCallsign = Defaults.stationCallsign(a);
+        String band = Defaults.band(a);
+        h.defaultBand = (band != null && band.trim().length() > 0) ? band.trim() : "20m";
+        String freq = Defaults.freq(a);
+        h.defaultFreq = (freq != null && freq.trim().length() > 0) ? freq.trim() : BandPlan.referenceFreqForBand(h.defaultBand);
+        String mode = Defaults.mode(a);
+        h.defaultMode = (mode != null && mode.trim().length() > 0) ? mode.trim() : "SSB";
+        h.defaultRstSent = "59";
+        h.defaultRstRcvd = "59";
+        return AiVoiceEngine.buildSystemPrompt(h);
+    }
+
+    void showVoicePromptDialog() {
+        android.widget.LinearLayout wrap = new android.widget.LinearLayout(a);
+        wrap.setOrientation(android.widget.LinearLayout.VERTICAL);
+        wrap.setPadding(dp(20), dp(6), dp(20), 0);
+
+        TextView tip = text("提示词每次请求都会实时生成：自动替换上方「本方呼号」为通联表单实时值（含你的语音本方呼号），并代入当前波段、频率、模式与 RST。下方文字支持长按选择复制。", 12, p.sub);
+        tip.setLineSpacing(dp(3), 1f);
+        wrap.addView(tip);
+
+        final TextView promptTv = text(buildVoicePromptForPreview(), 12.5f, p.text);
+        promptTv.setTextIsSelectable(true);
+        promptTv.setLineSpacing(dp(4), 1f);
+        promptTv.setPadding(0, dp(12), 0, dp(12));
+
+        android.widget.ScrollView sv = new android.widget.ScrollView(a);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.addView(promptTv);
+        android.widget.LinearLayout.LayoutParams svp = new android.widget.LinearLayout.LayoutParams(-1, dp(300));
+        svp.topMargin = dp(6);
+        wrap.addView(sv, svp);
+
+        TextView refreshBtn = Ui.tonalButton(a, p, "重新读取最新本方呼号并刷新预览");
+        refreshBtn.setGravity(android.view.Gravity.CENTER);
+        refreshBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                promptTv.setText(buildVoicePromptForPreview());
+            }
+        });
+        android.widget.LinearLayout.LayoutParams rlp = new android.widget.LinearLayout.LayoutParams(-1, dp(38));
+        rlp.topMargin = dp(4);
+        rlp.bottomMargin = dp(8);
+        wrap.addView(refreshBtn, rlp);
+
+        android.app.AlertDialog d = Ui.dialog(a)
+                .setTitle("AI 纠错 System Prompt（实时预览）")
+                .setView(wrap)
+                .setPositiveButton("复制完整提示词", new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface dialog, int w) {
+                        android.content.ClipboardManager cm = (android.content.ClipboardManager) a.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("AI纠错提示词", promptTv.getText().toString()));
+                        }
+                        android.widget.Toast.makeText(a, "已复制完整 System Prompt", android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    private void refreshVoiceKeySummary(TextView tv) {
+        String summary = VoiceQsoSettings.maskedKeySummary(a);
+        if (VoiceQsoSettings.apiKey(a).length() > 0) {
+            tv.setText("Key 状态：" + summary + "（仅存本机，不随备份导出）");
+        } else {
+            tv.setText("Key 状态：未填写 · 当前语音将走系统听写 + 本地规则兜底");
+        }
+    }
+
+    private EditText plainSettingInput(String hint, String initial, float sizeSp) {
+        EditText e = new EditText(a);
+        e.setHint(hint);
+        e.setText(initial == null ? "" : initial);
+        e.setHintTextColor(p.sub);
+        e.setTextColor(p.text);
+        e.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
+        e.setMaxLines(1);
+        e.setGravity(Gravity.CENTER_VERTICAL);
+        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        styleInlineInput(e);
+        return e;
+    }
+
+    private LinearLayout plainInputRow(String label, EditText input, int widthPx) {
+        LinearLayout r = new LinearLayout(a);
+        r.setOrientation(HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(18), dp(8), dp(14), dp(8));
+        r.setMinimumHeight(dp(52));
+        r.addView(text(label, 14.5f, p.text), new LinearLayout.LayoutParams(0, -2, 1f));
+        r.addView(input, new LinearLayout.LayoutParams(widthPx, dp(38)));
+        return r;
+    }
+
+    private TextView smallVoiceBtn(String label, boolean primary) {
+        TextView t = text(label, 12f, primary ? 0xFFFFFFFF : p.accent);
+        t.setGravity(Gravity.CENTER);
+        t.setMaxLines(1);
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(16));
+        g.setColor(primary ? p.accent : p.accentSoft);
+        t.setBackground(g);
+        Motion.pressFeedback(t, 0.94f);
+        return t;
+    }
+
+    private LinearLayout toggleRow(String label, boolean initial, final OnBoolToggle cb) {
+        LinearLayout r = new LinearLayout(a);
+        r.setOrientation(HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(18), dp(12), dp(14), dp(12));
+        r.setMinimumHeight(dp(52));
+        r.addView(text(label, 14.5f, p.text), new LinearLayout.LayoutParams(0, -2, 1f));
+        r.addView(makeToggleSwitch(initial, cb), new LinearLayout.LayoutParams(dp(50), dp(30)));
+        return r;
+    }
+
+    private View makeToggleSwitch(boolean initial, final OnBoolToggle cb) {
+        final FrameLayout track = new FrameLayout(a);
+        final boolean[] onHolder = new boolean[]{initial};
+        final GradientDrawable trackBg = new GradientDrawable();
+        trackBg.setCornerRadius(dp(15));
+        trackBg.setColor(initial ? p.accent : (p.dark ? 0xFF3A4152 : 0xFFD5DCE8));
+        track.setBackground(trackBg);
+
+        final View thumb = new View(a);
+        GradientDrawable tg = new GradientDrawable();
+        tg.setShape(GradientDrawable.OVAL);
+        tg.setColor(0xFFFFFFFF);
+        thumb.setBackground(tg);
+        thumb.setElevation(dp(1.5f));
+        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER_VERTICAL);
+        tlp.leftMargin = dp(3);
+        track.addView(thumb, tlp);
+        thumb.setTranslationX(initial ? dp(20) : 0f);
+
+        final int offColor = p.dark ? 0xFF3A4152 : 0xFFD5DCE8;
+        track.setTag(Integer.valueOf(initial ? p.accent : offColor));
+        track.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                onHolder[0] = !onHolder[0];
+                final boolean nowOn = onHolder[0];
+                cb.onToggle(nowOn);
+                thumb.animate().translationX(nowOn ? dp(20) : 0f).setDuration(200)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(1.4f)).start();
+                final int fc = track.getTag() instanceof Integer ? (Integer) track.getTag() : offColor;
+                final int toColor = nowOn ? p.accent : offColor;
+                track.setTag(Integer.valueOf(toColor));
+                android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(0f, 1f);
+                va.setDuration(180);
+                va.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                    public void onAnimationUpdate(android.animation.ValueAnimator animation) {
+                        float f = (Float) animation.getAnimatedValue();
+                        int c = (Integer) new android.animation.ArgbEvaluator().evaluate(f, fc, toColor);
+                        trackBg.setColor(c);
+                    }
+                });
+                va.start();
+            }
+        });
+        return track;
+    }
+
     private interface OnTextSave {
         void save(String value);
     }
 
+    private void updateOwnVoiceTip(TextView tip) {
+        if (tip == null) return;
+        String own = Defaults.stationCallsign(a);
+        if (own != null && own.trim().length() > 0) {
+            tip.setText("当前本方呼号锚点：" + own.trim().toUpperCase() + "（已用于 AI 提示词与本方/近形呼号剔除）");
+            tip.setTextColor(p.sub);
+        } else {
+            tip.setText("未设置本方呼号！上方填入你的本台呼号后，报自己呼号才不会被误填为对方");
+            tip.setTextColor(p.warn);
+        }
+    }
+
     private View editRow(String label, String hint, String initial, final OnTextSave saver) {
+        return editRow(label, hint, initial, saver, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+    }
+
+    private View editRow(String label, String hint, String initial, final OnTextSave saver, int inputType) {
         EditText input = new EditText(a);
         input.setHint(hint);
         input.setText(initial);
@@ -759,7 +1363,7 @@ public class SettingsPanel extends LinearLayout {
         input.setSingleLine(true);
         input.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         styleInlineInput(input);
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        input.setInputType(inputType);
         input.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a1, int b, int c) {
             }
@@ -791,7 +1395,7 @@ public class SettingsPanel extends LinearLayout {
         card.setPadding(dp(16), dp(14), dp(14), dp(14));
         card.setClickable(true);
 
-        TextView badge = text("2.0", 15f, 0xFFFFFFFF);
+        TextView badge = text("2.3", 15f, 0xFFFFFFFF);
         badge.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         badge.setGravity(Gravity.CENTER);
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
@@ -806,7 +1410,7 @@ public class SettingsPanel extends LinearLayout {
         clp.leftMargin = dp(14);
         card.addView(col, clp);
 
-        TextView t = text("探索 2.0 新特性", 15.5f, p.text);
+        TextView t = text("探索 2.3 新特性", 15.5f, p.text);
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         col.addView(t);
         TextView s = text("重温大版本亮点与柔光玻璃焕新", 12f, p.sub);

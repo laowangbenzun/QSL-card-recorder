@@ -1,6 +1,7 @@
 package com.laowangbenzun.qslcard;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
@@ -33,6 +34,13 @@ public class ImageViewerActivity extends BasePage {
     private TextView counter;
     private android.widget.ImageView infoBtn;
     private AlertDialog infoDialog;
+    private TextView saveAlbumBtn;
+    private TextView infoAlbumStatusTv;
+    private static final int REQ_SAVE_ALBUM_SAF = 7314;
+    interface AlbumSaver {
+        android.net.Uri save(android.content.ContentResolver cr, String srcPath, String displayName) throws Exception;
+    }
+    static AlbumSaver testAlbumSaver = null;
     private int decodeGen = 0;
 
     @Override
@@ -82,6 +90,22 @@ public class ImageViewerActivity extends BasePage {
         ilp.topMargin = dp(16);
         root.addView(infoBtn, ilp);
 
+        // 详情按钮左侧并排「保存到相册」快捷按钮：一键把当前大图原画质无损导出到系统相册
+        saveAlbumBtn = chip("保存到相册", 12.5f);
+        saveAlbumBtn.setContentDescription("保存到相册");
+        saveAlbumBtn.setPadding(dp(14), 0, dp(14), 0);
+        saveAlbumBtn.setClickable(true);
+        Motion.pressFeedback(saveAlbumBtn, 0.92f);
+        saveAlbumBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                saveCurrentPhotoToAlbum();
+            }
+        });
+        FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(-2, dp(44), Gravity.TOP | Gravity.END);
+        slp.rightMargin = dp(68);
+        slp.topMargin = dp(16);
+        root.addView(saveAlbumBtn, slp);
+
 
         counter = chip("", 13);
         counter.setPadding(dp(16), dp(8), dp(16), dp(8));
@@ -126,14 +150,16 @@ public class ImageViewerActivity extends BasePage {
     }
 
     private void playChromeEntrance(View topLeft, View topRight) {
-        if (!Motion.animationsEnabled(this)) {
-            Motion.resetVisualState(topLeft);
-            Motion.resetVisualState(topRight);
-            return;
-        }
-        animateDropIn(topLeft, 0L);
-        animateDropIn(topRight, 40L);
+    if (!Motion.animationsEnabled(this)) {
+        Motion.resetVisualState(topLeft);
+        if (saveAlbumBtn != null) Motion.resetVisualState(saveAlbumBtn);
+        Motion.resetVisualState(topRight);
+        return;
     }
+    animateDropIn(topLeft, 0L);
+    if (saveAlbumBtn != null) animateDropIn(saveAlbumBtn, 20L);
+    animateDropIn(topRight, 40L);
+}
 
     private void animateDropIn(View v, long delayMs) {
         v.animate().cancel();
@@ -294,8 +320,23 @@ public class ImageViewerActivity extends BasePage {
         infoDialog = Ui.dialog(this)
                 .setTitle(title)
                 .setView(sv)
-                .setPositiveButton("关闭", null)
-                .show();
+                .setPositiveButton("保存到相册", null)
+                .setNegativeButton("关闭", null)
+                .create();
+        infoDialog.setOnShowListener(new android.content.DialogInterface.OnShowListener() {
+            public void onShow(android.content.DialogInterface d) {
+                if (infoDialog == null) return;
+                android.widget.Button pb = infoDialog.getButton(AlertDialog.BUTTON_POSITIVE);
+                if (pb != null) {
+                    pb.setOnClickListener(new View.OnClickListener() {
+                        public void onClick(View v) {
+                            saveCurrentPhotoToAlbum();
+                        }
+                    });
+                }
+            }
+        });
+        infoDialog.show();
     }
 
     private LinearLayout buildInfoContent(Palette pal, String path) {
@@ -308,6 +349,8 @@ public class ImageViewerActivity extends BasePage {
         LinearLayout fileCard = infoCard(pal);
         java.io.File f = new java.io.File(path);
         addInfoRow(fileCard, pal, "文件名", f.getName());
+        addInfoRow(fileCard, pal, "图片目录", parentDirOf(f));
+        infoAlbumStatusTv = addInfoRow(fileCard, pal, "相册目录", albumStatusHint(f));
         android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
         opts.inJustDecodeBounds = true;
         try {
@@ -494,7 +537,7 @@ public class ImageViewerActivity extends BasePage {
         return lp;
     }
 
-    private void addInfoRow(LinearLayout box, Palette pal, String key, String val) {
+    private TextView addInfoRow(LinearLayout box, Palette pal, String key, String val) {
         if (box.getChildCount() > 0) {
             View div = new View(this);
             div.setBackgroundColor(pal.divider);
@@ -522,6 +565,7 @@ public class ImageViewerActivity extends BasePage {
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(0, -2, 1f);
         row.addView(v, vlp);
         box.addView(row);
+        return v;
     }
 
     @Override
@@ -540,5 +584,224 @@ public class ImageViewerActivity extends BasePage {
         infoDialog = null;
         if (image != null) image.recycleBitmap();
         super.onDestroy();
+    }
+
+    // ===================== 保存到相册 =====================
+
+    static String albumRelativeDir() {
+        return android.os.Environment.DIRECTORY_PICTURES + "/QSL卡片/";
+    }
+
+    static String parentDirOf(java.io.File f) {
+        if (f == null) return "";
+        java.io.File abs = f.getAbsoluteFile();
+        java.io.File p = abs.getParentFile();
+        return p != null ? p.getAbsolutePath() : abs.getPath();
+    }
+
+    static String mimeForPath(String path) {
+        String low = path == null ? "" : path.toLowerCase(java.util.Locale.US);
+        if (low.endsWith(".png")) return "image/png";
+        if (low.endsWith(".webp")) return "image/webp";
+        if (low.endsWith(".gif")) return "image/gif";
+        return "image/jpeg";
+    }
+
+    static String albumFileName(String srcPath) {
+        String name = srcPath == null ? "image.jpg" : new java.io.File(srcPath).getName();
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name;
+        String ext = dot > 0 ? name.substring(dot) : ".jpg";
+        if (base.length() > 40) base = base.substring(0, 40);
+        String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+        return base + "_" + stamp + ext;
+    }
+
+    private static String albumStatusHint(java.io.File f) {
+        if (f != null) {
+            String abs = f.getAbsolutePath();
+            String pubPictures = android.os.Environment
+                    .getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES)
+                    .getAbsolutePath();
+            if (abs.startsWith(pubPictures)) {
+                String sub = abs.substring(pubPictures.length());
+                while (sub.startsWith("/")) sub = sub.substring(1);
+                return "已在相册目录：Pictures/" + sub;
+            }
+        }
+        return "未导出 · 点「保存到相册」将原图存入 " + albumRelativeDir();
+    }
+
+    /** 将源图片原字节无损写入系统相册 MediaStore（Android 10+ 无需任何存储权限）。 */
+    static android.net.Uri writeImageToGallery(android.content.ContentResolver cr, String srcPath,
+                                               String displayName) throws java.io.IOException {
+        if (cr == null || srcPath == null) throw new java.io.IOException("参数为空");
+        java.io.File src = new java.io.File(srcPath);
+        if (!src.exists() || !src.isFile() || src.length() <= 0) {
+            throw new java.io.IOException("原图文件不存在或为空");
+        }
+        android.content.ContentValues cv = new android.content.ContentValues();
+        cv.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME,
+                (displayName == null || displayName.length() == 0) ? albumFileName(srcPath) : displayName);
+        cv.put(android.provider.MediaStore.Images.Media.MIME_TYPE, mimeForPath(srcPath));
+        cv.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,
+                android.os.Environment.DIRECTORY_PICTURES + "/QSL卡片");
+        cv.put(android.provider.MediaStore.Images.Media.IS_PENDING, Integer.valueOf(1));
+        android.net.Uri uri = null;
+        try {
+            uri = cr.insert(android.provider.MediaStore.Images.Media
+                    .getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY), cv);
+            if (uri == null) throw new java.io.IOException("MediaStore 插入失败");
+            java.io.InputStream in = null;
+            java.io.OutputStream out = null;
+            try {
+                in = new java.io.FileInputStream(src);
+                out = cr.openOutputStream(uri, "w");
+                if (out == null) throw new java.io.IOException("无法打开相册输出流");
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) != -1) {
+                    out.write(buf, 0, n);
+                }
+                out.flush();
+            } finally {
+                if (in != null) { try { in.close(); } catch (Exception ignored) { } }
+                if (out != null) { try { out.close(); } catch (Exception ignored) { } }
+            }
+            android.content.ContentValues done = new android.content.ContentValues();
+            done.put(android.provider.MediaStore.Images.Media.IS_PENDING, Integer.valueOf(0));
+            cr.update(uri, done, null, null);
+            return uri;
+        } catch (Exception e) {
+            if (uri != null) {
+                try { cr.delete(uri, null, null); } catch (Exception ignored) { }
+            }
+            throw new java.io.IOException(e.getMessage() != null ? e.getMessage() : "保存失败", e);
+        }
+    }
+
+    static void copyFileToUri(android.content.ContentResolver cr, String srcPath, android.net.Uri targetUri)
+            throws java.io.IOException {
+        java.io.File src = new java.io.File(srcPath);
+        if (!src.exists() || !src.isFile()) throw new java.io.IOException("原图文件不存在");
+        java.io.InputStream in = null;
+        java.io.OutputStream out = null;
+        try {
+            in = new java.io.FileInputStream(src);
+            out = cr.openOutputStream(targetUri, "w");
+            if (out == null) throw new java.io.IOException("无法写入目标位置");
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            out.flush();
+        } finally {
+            if (in != null) { try { in.close(); } catch (Exception ignored) { } }
+            if (out != null) { try { out.close(); } catch (Exception ignored) { } }
+        }
+    }
+
+    void saveCurrentPhotoToAlbum() {
+        if (paths == null || paths.isEmpty() || index < 0 || index >= paths.size()) {
+            toast("没有可保存的照片");
+            return;
+        }
+        final String path = paths.get(index);
+        final java.io.File f = new java.io.File(path);
+        if (!f.exists() || !f.isFile() || f.length() <= 0) {
+            toast("照片文件已不存在，无法保存");
+            return;
+        }
+        final String displayName = albumFileName(path);
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            if (saveAlbumBtn != null) Motion.confirmPulse(saveAlbumBtn);
+            new Thread(new Runnable() {
+                public void run() {
+                    boolean ok = false;
+                    try {
+                        AlbumSaver hook = testAlbumSaver;
+                        if (hook != null) {
+                            hook.save(getContentResolver(), path, displayName);
+                        } else {
+                            writeImageToGallery(getContentResolver(), path, displayName);
+                        }
+                        ok = true;
+                    } catch (Exception e) {
+                        ok = false;
+                    }
+                    final boolean success = ok;
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            onAlbumSaveFinished(success, albumRelativeDir() + displayName);
+                        }
+                    });
+                }
+            }, "qsl-save-album").start();
+        } else {
+            launchLegacySafSave(path, displayName);
+        }
+    }
+
+    /** Android 7~9：严守零存储权限承诺，使用系统 SAF 另存到用户指定的相册位置。 */
+    void launchLegacySafSave(String path, String displayName) {
+        try {
+            Intent it = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            it.addCategory(Intent.CATEGORY_OPENABLE);
+            it.setType(mimeForPath(path));
+            it.putExtra(Intent.EXTRA_TITLE, displayName);
+            startActivityForResult(it, REQ_SAVE_ALBUM_SAF);
+        } catch (Exception e) {
+            toast("当前系统无法调起保存面板");
+        }
+    }
+
+    private void onAlbumSaveFinished(boolean success, String fullRelPath) {
+        if (isFinishing()) return;
+        if (success) {
+            toast("已保存到相册：" + fullRelPath);
+            if (saveAlbumBtn != null) Motion.pop(saveAlbumBtn);
+            if (infoAlbumStatusTv != null) {
+                infoAlbumStatusTv.setText("已保存至 " + fullRelPath);
+                Motion.pop(infoAlbumStatusTv);
+            }
+        } else {
+            toast("保存到相册失败，请重试");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_SAVE_ALBUM_SAF) return;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        final android.net.Uri target = data.getData();
+        final String path = (paths != null && index >= 0 && index < paths.size()) ? paths.get(index) : null;
+        if (path == null) return;
+        final String targetStr = target.toString();
+        new Thread(new Runnable() {
+            public void run() {
+                boolean ok = false;
+                try {
+                    copyFileToUri(getContentResolver(), path, target);
+                    ok = true;
+                } catch (Exception ignored) { }
+                final boolean success = ok;
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (success) {
+                            if (infoAlbumStatusTv != null) {
+                                infoAlbumStatusTv.setText("已保存至：" + targetStr);
+                            }
+                            toast("已保存图片");
+                        } else {
+                            toast("保存失败，请重试");
+                        }
+                    }
+                });
+            }
+        }, "qsl-save-saf").start();
+    }
+
+    private void toast(String msg) {
+        android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show();
     }
 }

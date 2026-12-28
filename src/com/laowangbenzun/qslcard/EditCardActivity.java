@@ -30,12 +30,31 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 public class EditCardActivity extends BasePage {
 
     public static final String EXTRA_ID = "id";
     public static final String EXTRA_TYPE = "type";
+    public static final String EXTRA_DRAFT_QSO_ID = "draft_qso_id";
+    public static final String EXTRA_DRAFT_CALLSIGN = "draft_callsign";
+    public static final String EXTRA_DRAFT_BAND = "draft_band";
+    public static final String EXTRA_DRAFT_MODE = "draft_mode";
+    public static final String EXTRA_DRAFT_SUBMODE = "draft_submode";
+    public static final String EXTRA_DRAFT_FREQ = "draft_freq";
+    public static final String EXTRA_DRAFT_DATE = "draft_date";
+    public static final String EXTRA_DRAFT_TIME_ON = "draft_time_on";
+    public static final String EXTRA_DRAFT_RST_SENT = "draft_rst_sent";
+    public static final String EXTRA_DRAFT_RST_RCVD = "draft_rst_rcvd";
+    public static final String EXTRA_DRAFT_GRID = "draft_grid";
+    public static final String EXTRA_DRAFT_QTH = "draft_qth";
+    public static final String EXTRA_DRAFT_POWER = "draft_power";
+    public static final String EXTRA_DRAFT_RIG = "draft_rig";
+    public static final String EXTRA_DRAFT_ANTENNA = "draft_antenna";
+    public static final String EXTRA_DRAFT_MY_CALLSIGN = "draft_my_callsign";
+    public static final String EXTRA_DRAFT_MY_GRID = "draft_my_grid";
+    public static final String EXTRA_DRAFT_NOTES = "draft_notes";
     public static final String[] CATEGORIES = {"OUR QSL", "YOUR QSL", "SWL REPORT", "EYEBALL QSO"};
 
     private static final String[] CONTACT_TYPES = {"电话", "微信", "QQ", "邮箱", "其他"};
@@ -56,7 +75,7 @@ public class EditCardActivity extends BasePage {
     private TextView etContactType;
     private EditText etContact;
     private TextView etDate, etTimeOn, etMode, etCategory;
-    private EditText etRstSent, etRstRcvd, etGrid, etQth, etMyCallsign, etMyGrid, etSubmode, etPower;
+    private EditText etRstSent, etRstRcvd, etGrid, etQth, etMyCallsign, etMyGrid, etSubmode, etPower, etRig, etAntenna;
     private final java.util.List<QsoItem> extraQsos = new java.util.ArrayList<QsoItem>();
     private LinearLayout extraQsoListView;
     private View photoCard;
@@ -79,6 +98,19 @@ public class EditCardActivity extends BasePage {
     private Uri pendingCameraUri;
     private AuroraBackdrop aurora;
     private LinearLayout formRoot;
+    private long draftQsoId;
+    private long matchedQsoId;
+    private boolean hasDraftPrefill;
+    private LinearLayout logMatchBar;
+    private TextView logMatchText;
+    private TextView logMatchBtn;
+    private java.util.List<QsoRecord> pendingMatchCandidates = new ArrayList<QsoRecord>();
+    private final android.os.Handler logMatchHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable logMatchRunnable = new Runnable() {
+        public void run() {
+            checkLogbookMatch();
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -109,14 +141,16 @@ public class EditCardActivity extends BasePage {
             card.freq = Defaults.freq(this);
             card.myCallsign = Defaults.stationCallsign(this);
             card.myGrid = Defaults.myGrid(this);
+            applyDraftExtrasIfAny(getIntent());
         }
 
         if (editing) {
             extraQsos.addAll(db.getExtraQsos(cardId));
         }
         buildUi();
-        if (editing) fill();
+        if (editing || hasDraftPrefill) fill();
         if (savedInstanceState != null) restoreDraftState(savedInstanceState);
+        setupLogMatchWatcher();
         bindEntranceMotion();
     }
 
@@ -237,6 +271,7 @@ public class EditCardActivity extends BasePage {
         form.addView(cardCore, cardLp(14));
 
         etCallsign = field("例如 BA1ABC", false);
+        CallsignKeyboardController.bind(this, etCallsign, "完成", null);
         etCallsign.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
         android.text.InputFilter[] oldFilters = etCallsign.getFilters();
         android.text.InputFilter[] newFilters = new android.text.InputFilter[oldFilters.length + 1];
@@ -244,6 +279,7 @@ public class EditCardActivity extends BasePage {
         newFilters[oldFilters.length] = new android.text.InputFilter.AllCaps();
         etCallsign.setFilters(newFilters);
         addField(cardCore, "对方呼号", etCallsign);
+        buildLogMatchBar(cardCore);
 
         LinearLayout dateRow = new LinearLayout(this);
         dateRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -398,6 +434,23 @@ public class EditCardActivity extends BasePage {
         plp2.leftMargin = dp(10);
         subRow.addView(colPwr, plp2);
         cardQso.addView(subRow, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout gearRow = new LinearLayout(this);
+        gearRow.setOrientation(LinearLayout.HORIZONTAL);
+        gearRow.setPadding(0, dp(10), 0, 0);
+        LinearLayout colRig = new LinearLayout(this);
+        colRig.setOrientation(LinearLayout.VERTICAL);
+        etRig = field("如 泉盛 UV-K6", false);
+        addField(colRig, "设备名称", etRig);
+        gearRow.addView(colRig, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout colAnt = new LinearLayout(this);
+        colAnt.setOrientation(LinearLayout.VERTICAL);
+        etAntenna = field("如 八木 / 钻石 SG-7900", false);
+        addField(colAnt, "天线名称", etAntenna);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(0, -2, 1f);
+        alp.leftMargin = dp(10);
+        gearRow.addView(colAnt, alp);
+        cardQso.addView(gearRow, new LinearLayout.LayoutParams(-1, -2));
 
         // ── 卡片 4：多 QSO 合卡明细 ──
         LinearLayout cardMulti = Ui.glassCard(this, p, 24, true);
@@ -893,6 +946,7 @@ public class EditCardActivity extends BasePage {
     }
 
     private void refreshTabs() {
+        if (card.type != 0 && logMatchBar != null) logMatchBar.setVisibility(View.GONE);
         if (statusRow != null) statusRow.setVisibility(card.type == 1 ? View.VISIBLE : View.GONE);
         if (photoCard != null) photoCard.setVisibility(card.type == 1 ? View.GONE : View.VISIBLE);
         styleTab(tabIn, card.type == 0);
@@ -1296,6 +1350,226 @@ public class EditCardActivity extends BasePage {
         dlg.show();
     }
 
+    // ===================== QSO 日志草稿预填与来卡智能匹配 =====================
+
+    private void applyDraftExtrasIfAny(Intent it) {
+        if (it == null) return;
+        draftQsoId = it.getLongExtra(EXTRA_DRAFT_QSO_ID, 0L);
+        boolean any = draftQsoId > 0;
+        String v;
+        v = it.getStringExtra(EXTRA_DRAFT_CALLSIGN);
+        if (v != null && !v.trim().isEmpty()) { card.callsign = v.trim().toUpperCase(Locale.US); any = true; }
+        v = it.getStringExtra(EXTRA_DRAFT_BAND);
+        if (v != null && !v.trim().isEmpty()) { card.band = v.trim(); any = true; }
+        v = it.getStringExtra(EXTRA_DRAFT_MODE);
+        if (v != null && !v.trim().isEmpty()) { card.mode = v.trim().toUpperCase(Locale.US); any = true; }
+        v = it.getStringExtra(EXTRA_DRAFT_SUBMODE);
+        if (v != null && !v.trim().isEmpty()) { card.submode = v.trim().toUpperCase(Locale.US); any = true; }
+        v = it.getStringExtra(EXTRA_DRAFT_FREQ);
+        if (v != null && !v.trim().isEmpty()) { card.freq = v.trim(); any = true; }
+        long d = it.getLongExtra(EXTRA_DRAFT_DATE, 0L);
+        if (d > 0) { card.date = d; any = true; }
+        v = it.getStringExtra(EXTRA_DRAFT_TIME_ON);
+        if (v != null && !v.trim().isEmpty()) { card.timeOn = v.trim(); any = true; }
+        v = it.getStringExtra(EXTRA_DRAFT_RST_SENT);
+        if (v != null && !v.trim().isEmpty()) { card.rstSent = v.trim(); any = true; }
+        v = it.getStringExtra(EXTRA_DRAFT_RST_RCVD);
+        if (v != null && !v.trim().isEmpty()) { card.rstRcvd = v.trim(); any = true; }
+        v = it.getStringExtra(EXTRA_DRAFT_GRID);
+        if (v != null && !v.trim().isEmpty()) { card.gridsquare = v.trim().toUpperCase(Locale.US); any = true; }
+        v = it.getStringExtra(EXTRA_DRAFT_QTH);
+        if (v != null && !v.trim().isEmpty()) { card.qth = v.trim(); any = true; }
+        v = it.getStringExtra(EXTRA_DRAFT_POWER);
+        if (v != null && !v.trim().isEmpty()) { card.power = v.trim(); any = true; }
+        v = it.getStringExtra(EXTRA_DRAFT_RIG);
+        if (v != null && !v.trim().isEmpty()) { card.rig = v.trim(); any = true; }
+        v = it.getStringExtra(EXTRA_DRAFT_ANTENNA);
+        if (v != null && !v.trim().isEmpty()) { card.antenna = v.trim(); any = true; }
+        v = it.getStringExtra(EXTRA_DRAFT_MY_CALLSIGN);
+        if (v != null && !v.trim().isEmpty()) { card.myCallsign = v.trim().toUpperCase(Locale.US); any = true; }
+        v = it.getStringExtra(EXTRA_DRAFT_MY_GRID);
+        if (v != null && !v.trim().isEmpty()) { card.myGrid = v.trim().toUpperCase(Locale.US); any = true; }
+        v = it.getStringExtra(EXTRA_DRAFT_NOTES);
+        if (v != null && !v.trim().isEmpty()) { card.notes = v.trim(); any = true; }
+        hasDraftPrefill = any;
+    }
+
+    private void buildLogMatchBar(LinearLayout parent) {
+        logMatchBar = new LinearLayout(this);
+        logMatchBar.setOrientation(LinearLayout.HORIZONTAL);
+        logMatchBar.setGravity(Gravity.CENTER_VERTICAL);
+        logMatchBar.setPadding(dp(12), dp(8), dp(12), dp(8));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(12));
+        bg.setColor(p.dark ? 0x3A2E6BE6 : 0x183482FF);
+        bg.setStroke(Math.max(1, dp(0.8f)), p.dark ? 0x4D3482FF : 0x2E3482FF);
+        logMatchBar.setBackground(bg);
+        logMatchBar.setVisibility(View.GONE);
+
+        logMatchText = text("", 11.5f, p.accent);
+        logMatchText.setMaxLines(2);
+        logMatchBar.addView(logMatchText, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        logMatchBtn = text("一键填入", 12f, p.accent);
+        logMatchBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        logMatchBtn.setPadding(dp(10), dp(4), dp(4), dp(4));
+        logMatchBar.addView(logMatchBtn, new LinearLayout.LayoutParams(-2, -2));
+
+        View.OnClickListener pickListener = new View.OnClickListener() {
+            public void onClick(View v) {
+                if (pendingMatchCandidates.isEmpty()) return;
+                if (pendingMatchCandidates.size() == 1) {
+                    applyMatchedQsoToForm(pendingMatchCandidates.get(0));
+                } else {
+                    String[] opts = new String[pendingMatchCandidates.size()];
+                    for (int i = 0; i < pendingMatchCandidates.size(); i++) {
+                        opts[i] = formatMatchLabel(pendingMatchCandidates.get(i));
+                    }
+                    Ui.dialog(EditCardActivity.this)
+                            .setTitle("选择要填入的通联记录")
+                            .setItems(opts, new DialogInterface.OnClickListener() {
+                                public void onClick(DialogInterface dialog, int which) {
+                                    if (which >= 0 && which < pendingMatchCandidates.size()) {
+                                        applyMatchedQsoToForm(pendingMatchCandidates.get(which));
+                                    }
+                                }
+                            })
+                            .setNegativeButton("取消", null)
+                            .show();
+                }
+            }
+        };
+        logMatchBar.setOnClickListener(pickListener);
+        logMatchBtn.setOnClickListener(pickListener);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(8);
+        parent.addView(logMatchBar, lp);
+    }
+
+    private static String formatMatchLabel(QsoRecord q) {
+        StringBuilder sb = new StringBuilder();
+        if (q.date > 0) sb.append(new SimpleDateFormat("MM-dd", Locale.US).format(new Date(q.date)));
+        if (q.timeOn != null && !q.timeOn.isEmpty()) sb.append(' ').append(q.timeOn).append("Z");
+        if (q.band != null && !q.band.isEmpty()) sb.append(" · ").append(q.band);
+        if (q.mode != null && !q.mode.isEmpty()) sb.append(' ').append(q.mode);
+        if ((q.rstRcvd != null && !q.rstRcvd.isEmpty()) || (q.rstSent != null && !q.rstSent.isEmpty())) {
+            sb.append(" · ").append(q.rstSent).append('/').append(q.rstRcvd);
+        }
+        return sb.toString();
+    }
+
+    private void setupLogMatchWatcher() {
+        if (etCallsign == null) return;
+        etCallsign.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                scheduleLogMatchCheck();
+            }
+            public void afterTextChanged(android.text.Editable s) { }
+        });
+        bindFieldFocus(etCallsign, new Runnable() {
+            public void run() {
+                logMatchHandler.removeCallbacks(logMatchRunnable);
+                checkLogbookMatch();
+            }
+        });
+    }
+
+    private void scheduleLogMatchCheck() {
+        logMatchHandler.removeCallbacks(logMatchRunnable);
+        logMatchHandler.postDelayed(logMatchRunnable, 320);
+    }
+
+    void checkLogbookMatch() {
+        if (destroyed || logMatchBar == null || etCallsign == null) return;
+        if (card.type != 0 || editing || draftQsoId > 0) {
+            logMatchBar.setVisibility(View.GONE);
+            return;
+        }
+        String call = etCallsign.getText() != null ? etCallsign.getText().toString().trim() : "";
+        if (call.length() < 3) {
+            logMatchBar.setVisibility(View.GONE);
+            return;
+        }
+        List<QsoRecord> exact = db.findExactQsoMatches(call, card.date, card.timeOn, etBand.getText().toString());
+        if (!exact.isEmpty()) {
+            pendingMatchCandidates = exact;
+            logMatchText.setText("通联日志已匹配：" + formatMatchLabel(exact.get(0))
+                    + (exact.size() > 1 ? "（共 " + exact.size() + " 条）" : ""));
+            logMatchBtn.setText(exact.size() > 1 ? "挑选" : "一键填入");
+            logMatchBar.setVisibility(View.VISIBLE);
+            return;
+        }
+        List<QsoRecord> recent = db.findRecentQsosByCallsign(call, 5);
+        if (!recent.isEmpty()) {
+            pendingMatchCandidates = recent;
+            logMatchText.setText("日志有该台近期通联（最近 " + formatMatchLabel(recent.get(0)) + "），可核对后填入");
+            logMatchBtn.setText("挑选填入");
+            logMatchBar.setVisibility(View.VISIBLE);
+            return;
+        }
+        logMatchBar.setVisibility(View.GONE);
+    }
+
+    /** 将选中的 QSO 日志参数填入来卡表单（不覆盖空的通话参数来源以外的非空备注与联系方式），保存后自动绑定。 */
+    void applyMatchedQsoToForm(QsoRecord m) {
+        if (m == null) return;
+        matchedQsoId = m.id;
+        if (m.band != null && !m.band.isEmpty()) {
+            card.band = m.band;
+            etBand.setText(card.band);
+        }
+        if (m.mode != null && !m.mode.isEmpty()) {
+            card.mode = m.mode;
+            showMode();
+        }
+        if (m.submode != null && !m.submode.isEmpty()) {
+            card.submode = m.submode;
+            etSubmode.setText(card.submode);
+        }
+        if (m.freq != null && !m.freq.isEmpty()) {
+            card.freq = m.freq;
+            etFreq.setText(card.freq);
+        }
+        if (m.rstSent != null && !m.rstSent.isEmpty()) {
+            card.rstSent = m.rstSent;
+            etRstSent.setText(card.rstSent);
+        }
+        if (m.rstRcvd != null && !m.rstRcvd.isEmpty()) {
+            card.rstRcvd = m.rstRcvd;
+            etRstRcvd.setText(card.rstRcvd);
+        }
+        if (m.grid != null && !m.grid.isEmpty()) {
+            card.gridsquare = m.grid;
+            etGrid.setText(card.gridsquare);
+        }
+        if (m.qth != null && !m.qth.isEmpty()) {
+            card.qth = m.qth;
+            etQth.setText(card.qth);
+        }
+        if (m.power != null && !m.power.isEmpty()) {
+            card.power = m.power;
+            etPower.setText(card.power);
+        }
+        if (m.rig != null && !m.rig.isEmpty()) {
+            card.rig = m.rig;
+            etRig.setText(card.rig);
+        }
+        if (m.antenna != null && !m.antenna.isEmpty()) {
+            card.antenna = m.antenna;
+            etAntenna.setText(card.antenna);
+        }
+        if (m.date > 0) {
+            card.date = m.date;
+            showDate();
+        }
+        if (m.timeOn != null && !m.timeOn.isEmpty()) card.timeOn = m.timeOn;
+        showTimeOn();
+        if (logMatchBar != null) logMatchBar.setVisibility(View.GONE);
+        toast("已填入通联参数，保存后自动关联日志");
+    }
+
     private void fill() {
         etCallsign.setText(card.callsign);
         etBand.setText(card.band);
@@ -1308,6 +1582,8 @@ public class EditCardActivity extends BasePage {
         etMyGrid.setText(card.myGrid);
         etSubmode.setText(card.submode);
         etPower.setText(card.power);
+        etRig.setText(card.rig == null ? "" : card.rig);
+        etAntenna.setText(card.antenna == null ? "" : card.antenna);
         showTimeOn();
         etNotes.setText(card.notes);
         etContact.setText(card.contact);
@@ -1360,6 +1636,8 @@ public class EditCardActivity extends BasePage {
         n.myCallsign = incoming.myCallsign;
         n.myGrid = incoming.myGrid;
         n.power = incoming.power;
+        n.rig = incoming.rig;
+        n.antenna = incoming.antenna;
         n.category = incoming.category;
         n.sent = false;
         n.done = false;
@@ -1418,6 +1696,8 @@ public class EditCardActivity extends BasePage {
         card.myGrid = myGridNorm;
         card.submode = etSubmode.getText().toString().trim().toUpperCase(Locale.US);
         card.power = power;
+        card.rig = etRig.getText().toString().trim();
+        card.antenna = etAntenna.getText().toString().trim();
         String normTime = QsoTime.normalize(card.timeOn);
         card.timeOn = normTime != null ? normTime : "";
         card.notes = etNotes.getText().toString().trim();
@@ -1448,6 +1728,9 @@ public class EditCardActivity extends BasePage {
                 db.update(card);
             }
             db.replaceExtraQsos(card.id, extraQsos);
+            // 从 QSO 日志生成草稿或匹配日志填入时，保存成功后自动把卡片关联到对应日志记录
+            if (draftQsoId > 0) db.bindQsoCard(draftQsoId, card.id, card.type);
+            if (matchedQsoId > 0 && matchedQsoId != draftQsoId) db.bindQsoCard(matchedQsoId, card.id, card.type);
         } catch (Exception e) {
             toast("保存失败：" + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
             return;
@@ -1494,6 +1777,8 @@ public class EditCardActivity extends BasePage {
             outState.putString("s_mygrid", etMyGrid.getText().toString());
             outState.putString("s_submode", etSubmode.getText().toString());
             outState.putString("s_power", etPower.getText().toString());
+            outState.putString("s_rig", etRig.getText().toString());
+            outState.putString("s_antenna", etAntenna.getText().toString());
         }
         ArrayList<String> extraSer = new ArrayList<String>();
         synchronized (extraQsos) {
@@ -1591,6 +1876,8 @@ public class EditCardActivity extends BasePage {
             etMyGrid.setText(b.getString("s_mygrid", ""));
             etSubmode.setText(b.getString("s_submode", ""));
             etPower.setText(b.getString("s_power", ""));
+            etRig.setText(b.getString("s_rig", ""));
+            etAntenna.setText(b.getString("s_antenna", ""));
         }
         showTimeOn();
         showStatus();
@@ -1615,7 +1902,23 @@ public class EditCardActivity extends BasePage {
     }
 
     @Override
+    public void onBackPressed() {
+        if (CallsignKeyboardController.hideIfShowing(this)) {
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    @Override
+    protected void onPause() {
+        CallsignKeyboardController.hide(this);
+        super.onPause();
+    }
+
+    @Override
     protected void onDestroy() {
+        CallsignKeyboardController.detachActivity(this);
+        logMatchHandler.removeCallbacksAndMessages(null);
         destroyed = true;
         changingConfigs = isChangingConfigurations();
         if (thumbs != null) thumbs.shutdown();
