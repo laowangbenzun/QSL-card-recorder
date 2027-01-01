@@ -1,7 +1,40 @@
 # 内部测试包与日常迭代构建记录（归档备查）
 
 > 本文件完整归档 1.0.1 之后的内部调试签名构建与日常迭代过程记录（含版本号临时保持不变、固定调试签名与过程验证说明），不在 App 关于页展示。
-> 正式对外的更新日志见 `CHANGELOG.md`：2.0 正式版发布前的内部构建记录已合并进 `[2.0]` 正式版；2.0 之后至 2.3 之前的 15 个日常迭代（`测试版 20261227-17` 至 `测试版 20261228-31`，对应序号 17–31）的全部实质功能与修复已于 2026-12-28 合并进 `[2.3]` 正式版（versionName 2.3 / versionCode 50，正式签名），下方过程记录原样保留备查。
+> 正式对外的更新日志见 `CHANGELOG.md`：2.0 正式版发布前的内部构建记录已合并进 `[2.0]` 正式版；2.0 之后至 2.3 之前的 15 个日常迭代（`测试版 20261227-17` 至 `测试版 20261228-31`，对应序号 17–31）的全部实质功能与修复已于 2026-12-28 合并进 `[2.3]` 正式版（versionName 2.3 / versionCode 50，正式签名）；2.3 之后至 2.4 之前的 3 个日常迭代（`测试包 20261231-32` 至 `测试包 20270101-34`，对应序号 32–34）的全部实质更新已于 2027-01-01 合并进 `[2.4]` 正式版（versionName 2.4 / versionCode 51，正式签名），下方过程记录原样保留备查。
+
+## 测试包 20270101-34（2.3 后日常迭代 · 序号 34）
+
+- **交付文件**：`QSL卡片记录-测试版-2.3-20270101-34.apk`（调试签名 `keystore/debug.keystore`，证书 SHA-256 `935ff973775ead04efeed8bdfc0f34fafce015fb11769e84e611ab843d9837a5`）。与上一测试包 2.3-20270101-33 同证书，可直接覆盖安装；不能直接覆盖 2.3 正式包。
+- **需求来源**：王总真机截图反馈「图中这串文字太影响美观，改为在开关旁边加个感叹号，点击后显示文字内容」；圈选的是设置页「启动与输入」中「主页一言签名」与「呼号输入键盘」共用的一段长说明。
+- **实现明细**：
+  1. 设置页移除原来直接铺开的长说明 `ioHint` 文本，改为在「主页一言签名」开关左侧增加一个 28dp 圆形感叹号入口（内容描述「启动与输入说明」）。
+  2. 点击感叹号弹出「启动与输入说明」窗口，原文完整保留（主页一言签名开关行为、网络说明、长按出处，以及内嵌呼号键盘的弹出与切换说明），底部「知道了」关闭。
+  3. 仅调整展示入口，未改动开关、网络请求、协议或设置持久化逻辑；`SettingsPanel.toggleRow` 新增可选的右侧说明入口重载，未传说明的其他开关行保持原样。
+- **测试与构建归档**：`Round30HitokotoTest` 新增 `testStartupInputHintCollapsesIntoInfoDialog`（断言长说明不再直接显示、感叹号与开关同一行且可点击、弹窗保留两段原文），该类 9 项全过；完整套件 **226 项中 225 项通过**，唯一失败仍是临时 Robolectric 4.18.1 环境下既有的 `HyperUiMotionTest.testAuroraBackdropRetouchCancelsFadeInertiaFollowAndIdleStops` 动画帧兼容断言（非本轮改动）。`README.md` / `README.en.md` 测试总数同步为 226，并补充 Round30 说明入口说明。`QSL_DEBUG=1 bash build.sh` 通过；APK **723,772 字节**，APK SHA-256 `e537cfd31776a100c690ce3ebc036e5e1bd1e17a544bf7c6fd964de959c06e66`；`versionName=2.3`、`versionCode=50`、仅 `INTERNET` + `RECORD_AUDIO` 两项权限；APK 不含 `org/robolectric` 引用；`Consent.VERSION=6` 保持不变。
+- **铁律遵守**：`versionName=2.3`、`versionCode=50`、`AndroidManifest.xml` 仅 2 项权限不变；正式版更新日志 `CHANGELOG.md` 与 `Changelog.java` 保持原样；本地 HEAD 仍为 `a1baa84`，本轮改动未 commit、未推送 GitHub。
+
+## 测试包 20270101-33（2.3 后日常迭代 · 序号 33）
+
+- **交付文件**：`QSL卡片记录-测试版-2.3-20270101-33.apk`（调试签名 `keystore/debug.keystore`，证书 SHA-256 `935ff973775ead04efeed8bdfc0f34fafce015fb11769e84e611ab843d9837a5`）。注意：与 2.3 正式包及历史 2.0 测试包（证书 `60e4d4e4504f03f3aafd3e2853a91e669491e2420b9e2b88d4b7dcd813d45d0b`）签名均不同，不能直接覆盖正式包；与上一测试包 2.3-20261231-32 同证书，可直接覆盖安装。
+- **需求来源**：王总提出「做一个新功能，检查软件更新，默认每天一次，在设置里可以调整是否自动检查更新」，随后要求「打个测试版本的包」。
+- **实现明细**：
+  1. 更新检查核心：新增 `UpdateClient`（原生 `HttpURLConnection` 请求 GitHub 最新正式 Release，无第三方库；不返回草稿/预发布；解析前校验 `http/https` 链接；成功响应限 512KB；连接超时 5 秒、读取超时 8 秒；`notes` 最长 12000 字；按版本号数值比较，如 2.10 > 2.9）与 `UpdateManager`（`AUTO_CHECK_INTERVAL_MS = 24h`，自动检查需已同意协议、开关开启且距上次检查满 24 小时；成功或失败都写入 `last_update_check_ms`，因此失败不会循环重试；手动检查不受间隔和开关限制；同一时间只允许一个检查任务；手动检查失败显示具体原因）。
+  2. 自动与手动检查：应用启动或回到前台后延迟 1.2 秒，自动检查满足条件时最多每天发起一次；离开前台清理未执行的回调。设置页「数据」卡后新增「软件更新」区：行「检查软件更新」（显示检查中/已是最新版本/发现新版本）与开关「自动检查更新」（默认开启，立即持久化，关闭后仍可手动检查）。检查过程不自动下载、不自动安装。
+  3. 发现新版：弹窗显示当前版本、最新版本、发布说明和「下载 APK」「发布页」按钮；APK 链接来自 Release 资产（仅当链接为 `http/https` 时提供），否则只提供发布页；用户点击链接后才交给系统浏览器。
+  4. 隐私与文档：新增更新检查这一联网用途，`Consent.VERSION` 由 `5` 升至 `6`；`AgreementActivity` 日期更新为 `2027年1月1日`，说明检查 GitHub 最新版本信息、不携带呼号/日志/设备标识、默认每天最多一次、可在设置关闭、不自动下载安装。`AboutActivity` 与 `README.md`/`README.en.md` 同步。未改 `CHANGELOG.md`、`Changelog.java` 的正式版历史。
+- **测试与构建归档**：新增 `Round33UpdateTest` 5 项（Release 解析与版本比较；协议/开关/每日节流/手动检查；设置开关默认开启与持久化；更新弹窗展示及只放行 `http/https` 链接；MainActivity 回前台每日一次自动检查）。`Round30HitokotoTest`、`Round31UxMotionTest`、`HyperUiMotionTest` 的协议版本断言由 5 改为 6，并同步协议日期与隐私文案断言；`tests/run-tests.sh` 注册 Round33（共 11 个测试类）。本机 aarch64 上仓库固定 Robolectric 4.12.2 的 SQLite native 不可用，仍在临时副本使用 Robolectric 4.18.1 / android-all 15 验证：**225 项中 224 项通过**；唯一失败是临时测试环境中既有的 `HyperUiMotionTest.testAuroraBackdropRetouchCancelsFadeInertiaFollowAndIdleStops` 动画帧兼容断言（非本轮改动），Round33 5 项全过。`QSL_DEBUG=1 bash build.sh` 清单检查与签名通过；APK **723,772 字节**（约 706.8 KiB），APK SHA-256 `e0e0fce01b9b57b37d0f9a26ad9bb446791f925a7792120af6b7b3b59dcfbeeb`；`aapt dump badging` 核对 `versionName=2.3`、`versionCode=50`、仅 `INTERNET` + `RECORD_AUDIO` 两项权限；APK 的 dex 含 `UpdateClient`/`UpdateManager`/`UpdateUi`，且不含任何 `org/robolectric` 引用。
+- **铁律遵守**：`versionName=2.3`、`versionCode=50`、仅 2 项权限保持不变；因新增联网服务与协议内容，`Consent.VERSION` 已按隐私政策实质变更由 5 升至 6；正式版更新日志保持原样；本地 HEAD 仍为 `a1baa84`，本轮改动未 commit、未推送 GitHub。
+
+## 测试包 20261231-32（2.3 后日常迭代 · 序号 32）
+
+- **交付文件**：`QSL卡片记录-测试版-2.3-20261231-32.apk`（调试签名 `keystore/debug.keystore`，证书 SHA-256 `935ff973775ead04efeed8bdfc0f34fafce015fb11769e84e611ab843d9837a5`）。注意：与 2.3 正式包及历史 2.0 测试包（证书 `60e4d4e4504f03f3aafd3e2853a91e669491e2420b9e2b88d4b7dcd813d45d0b`）签名均不同，不能直接覆盖。安装前先在「设置 → 数据」导出备份 zip，卸载旧包后再安装。
+- **需求来源**：用户真机截图反馈「图一“高功率”没有识别出；图二超出 token 预算」。
+- **实现明细**：
+  1. 定性功率保留：`VoiceQsoParser` 新增 `P_POWER_QUALITATIVE`（最大/最小/中等/高/大/中/低/满/半/微/全功率，可带「发射/工作/通联」后缀）与 `extractQualitativePowerFromText`、`appendQualitativePowerNote`；本地解析、AI 提示词规则 9/11、AI 后处理清洗统一为「power 仍只存纯数字，未报瓦数时留空；定性描述归入 comment 且不重复，不编造瓦数」；「小功率」仍按原有 `/QRP` 后缀处理。
+  2. 思考输出防截断：`AiVoiceEngine` 思考预算 low 2000→8192、high 4000→16384（关闭思考仍为 380）；思考模式读取超时由 30 秒改为 60 秒（关闭思考仍为 20 秒）；DeepSeek 思考模式遇到 `finish_reason=length` 或截断解析异常时自动重试 1 次，预算翻倍且封顶 32768；重试仍失败或截断时退回本地规则，并保留原声、AI 原始输出/思考过程/提示词；成功解析但被截断时在摘要标出「已保留可解析字段」。Round28 的预算/超时断言同步更新。
+- **测试与构建归档**：新增 `Round32VoiceFixesTest` 3 项（`testQualitativePowerIsKeptInCommentLocallyAndByAiSanitize`、`testThinkingBudgetsAndRetryAfterLengthTruncation`、`testThinkingTruncationExhaustsRetryThenFallsBackToLocal`），`tests/run-tests.sh` 注册 Round32。本机 aarch64 上仓库固定 Robolectric 4.12.2 的 SQLite native 不可用，故在临时副本使用 Robolectric 4.18.1 / android-all 15 验证：**220 项中 219 项通过**；唯一失败是临时测试环境中既有的 `HyperUiMotionTest.testAuroraBackdropRetouchCancelsFadeInertiaFollowAndIdleStops` 动画帧兼容断言（非本轮改动），Round32 3 项全过。`QSL_DEBUG=1 bash build.sh` 清单检查与签名通过；APK **715,580 字节**（约 698.8 KiB），APK SHA-256 `1c4b7a1afc73fe99f771f1e983c40972e56804fca355cad2d0bf248ff705328f`；`versionName=2.3`、`versionCode=50`、`Consent.VERSION=5`、两项权限（INTERNET + RECORD_AUDIO）均未变。`Changelog.ALL`、`CHANGELOG.md` 不改，测试版仅归档于本文件，不在 App 关于页展示。
+- **铁律遵守**：`versionName=2.3`、`versionCode=50`、仅 2 项权限不变；`Consent.VERSION=5` 不变（无新增联网服务或隐私实质变更）；正式版更新日志保持原样；本地 HEAD 仍为 `a1baa84`，本轮改动未 commit、未推送 GitHub。
 
 ## 测试包 20261228-31（2.0 后日常迭代 · 序号 31）
 

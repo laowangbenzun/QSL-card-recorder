@@ -4,9 +4,9 @@
 
 [English](README.en.md) | 简体中文
 
-[![Release](https://img.shields.io/badge/Release-2.3-blue)](https://github.com/laowangbenzun/QSL-card-recorder/releases/tag/v2.3) [![Android](https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-green)](https://github.com/laowangbenzun/QSL-card-recorder/releases/latest) [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/badge/Release-2.4-blue)](https://github.com/laowangbenzun/QSL-card-recorder/releases/tag/v2.4) [![Android](https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-green)](https://github.com/laowangbenzun/QSL-card-recorder/releases/latest) [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-- **数据本地私有、最小权限**：业务数据只存在手机私有目录；系统权限严格只有 `INTERNET`（可选 AI 语音速记与一言签名使用）与 `RECORD_AUDIO`（仅主动语音录入使用）两项——不申请相机、存储、通讯录或位置权限，无账号、无广告、无第三方统计 SDK。
+- **数据本地私有、最小权限**：业务数据只存在手机私有目录；系统权限严格只有 `INTERNET`（可选 AI 语音速记、主页一言签名与软件更新检查使用）与 `RECORD_AUDIO`（仅主动语音录入使用）两项——不申请相机、存储、通讯录或位置权限，无账号、无广告、无第三方统计 SDK。
 - **来卡 / 去卡分开管理 + 独立「通联」QSO 日志**：只按「同一次通联」精确联动，**不再按呼号粗暴合并**；底部第 4 个「通联」页签独立记录每一次空中相遇。
 - **AI 语音速记（可选联网）**：按住说话或长按音量下键原声录入，DeepSeek 双引擎配合随本方呼号动态替换的提示词自动填表，内置本台近形呼号防误填与设备谐音纠错。
 - **多 QSO 合卡**：一张实体 QSL 卡可确认多条通联（合卡 ×N），状态按整张卡管理，导出 ADIF 时逐条展开。
@@ -14,20 +14,17 @@
 - **安全备份与恢复**：一个 zip 带走卡片、合卡明细、通联日志与全部照片，导入前校验 + 自动安全备份 + 事务回滚，兼容 1.0 / 1.0.1 / 2.0 旧备份。
 - **HyperOS 4 风格柔光玻璃视觉**：独立深色模式开关（跟随系统 / 浅色 / 深色）、四页签左右滑动、全局物理弹簧动效。
 
-**最新正式版：2.3（versionCode 50）** → [下载 2.3 正式版](https://github.com/laowangbenzun/QSL-card-recorder/releases/tag/v2.3)（附件 `QSL-Card-Recorder-2.3.apk`） ｜ [全部 Releases](../../releases) ｜ [更新日志](CHANGELOG.md)
+**最新正式版：2.4（versionCode 51）** → [下载 2.4 正式版](https://github.com/laowangbenzun/QSL-card-recorder/releases/tag/v2.4)（附件 `QSL-Card-Recorder-2.4.apk`） ｜ [全部 Releases](../../releases) ｜ [更新日志](CHANGELOG.md)
 
-## 2.3 新特性一览
+## 2.4 更新一览
 
-- **独立「通联」QSO 日志（第 4 页签）**：主页升级为来卡 / 去卡 / 通联 / 设置四页签并支持横滑；独立 `qsos` 表存储通联日志，支持呼号、UTC 时间、频率波段、模式、RST、网格、QTH、设备、天线、功率等字段与卡片草稿互转，ZIP 备份新增 `qsos.csv` 且兼容旧备份。
-- **AI 语音速记与音量键 PTT**：本地规则 + DeepSeek 双引擎，一句话填入呼号、RST、频率/波段、模式、网格、QTH、设备、天线、功率与备注；支持音量下键长按原声录音（未松手不因停顿自动停止）、实时听写拼接与语音口令保存/清空。
-- **动态提示词与思考强度**：提示词随本方呼号自动替换并在设置中完整展示、支持追加自定义要求；低/中/高三档思考强度与思考摘要记录；语音识别历史记录最多保留 100 条文本听写（绝不保存原始音频）。
-- **本台近形呼号与设备纠错**：本方及近形呼号不再误填为对方呼号（降级为备选可点选）；内置泉盛 UVK6 等电台型号谐音纠错。
-- **呼号专用内嵌键盘**：键区总高对齐原生键盘，历史呼号离线智能联想候选、自动大写、长按连删、按压气泡反馈与常用后缀快捷输入；设置可随时切回系统输入法。
-- **设备 / 天线 / 功率全链路**：`rig`、`antenna`、`power` 贯穿卡片、合卡、通联、默认值、ZIP 备份与 ADIF（`MY_RIG` / `MY_ANTENNA` / `TX_PWR`）；支持设置启动默认页。
-- **通联统计与离线对账看板**：通联趋势、波段/模式/前缀分布看板；导入 LoTW / eQSL `.adi` 按同一次通联口径批量回填回卡，自动留存安全快照、不覆盖照片。
-- **一言签名与体验打磨**：主页「一言」签名默认开启、每次启动仅请求一次、点按离线换句、可关闭；多选状态按返回优先退出多选（不误退应用）；大图详情显示图片目录并新增「保存到相册」（无损写入系统相册 `Pictures/QSL卡片`，零存储权限）；补齐第 4 图标微动画与通联页动效；关于页底部增加 `powered by laowangbenzun`。
+- **软件更新检查**：默认开启，每次应用启动后最多每 24 小时向 GitHub 公开的正式版发布接口查询一次，仅获取版本号、更新说明和下载链接，不携带呼号、日志或设备标识，也不自动下载或安装；发现新版时弹窗展示当前/最新版本、更新说明及 APK 下载/发布页链接，「稍后」不会当天反复提醒；「设置 → 软件更新」可关闭自动检查，关闭后仍可随时手动检查。
+- **AI 语音速记修复**：识别到「高功率发射」等没有明确瓦数的表述时，不再误填功率栏，而是保留到备注；明确的数字功率继续写入功率字段，QRP 不擅自补数字，频率、信号报告等也不会被误当成功率。思考模式 `max_tokens` 提升至 8192 / 16384，关闭思考保持 380；遇到 `length` 截断自动翻倍重试一次（上限 32768），仍失败才退回本地规则并说明原因。
+- **设置页说明折叠**：把「一言签名」与「内嵌呼号键盘」下方的大段说明收进开关旁的感叹号按钮，点按弹出「启动与输入说明」查看全文，减少设置页占用且不改变原有开关逻辑；设置页新增独立的「软件更新」分组。
+- **协议 v6 与最小权限**：用户协议与隐私政策升级至 v6，补充软件更新检查的联网用途和数据范围（仅访问 GitHub 公开正式版发布接口，不读取或上传呼号、日志与设备标识）；系统权限仍严格只有网络与麦克风两项。
+- **版本与文档同步**：欢迎页、设置页顶部横幅、关于页「2.4 新特性一览」、关于页日志、ADIF `PROGRAMVERSION` 与联网 User-Agent 统一升级到 2.4；`versionName = 2.4` / `versionCode = 51`，与旧正式版同一证书覆盖安装，数据全部保留。
 
-> 从 2.0 正式版（versionCode 49）升级到 2.3（versionCode 50）后首次启动会自动展示一次「2.3 欢迎页」；之后可在「设置」顶部横幅或「关于 → 2.3 新特性一览」随时回看。
+> 从 2.3 正式版（versionCode 50）升级到 2.4（versionCode 51）后首次启动会自动展示一次「2.4 欢迎页」；之后可在「设置」顶部横幅或「关于 → 2.4 新特性一览」随时回看。
 
 ## 它解决什么问题
 
@@ -41,12 +38,12 @@
 
 ### 安装
 
-从 [Releases](../../releases) 下载正式签名 APK。**当前推荐直接下载 [QSL 卡片记录 2.3 正式版](https://github.com/laowangbenzun/QSL-card-recorder/releases/tag/v2.3)**（文件名为 `QSL-Card-Recorder-2.3.apk`，附 `.sha256` 校验文件；本地源码构建产物名为 `build/QSL卡片记录-<版本号>.apk`）。
+从 [Releases](../../releases) 下载正式签名 APK。**当前推荐直接下载 [QSL 卡片记录 2.4 正式版](https://github.com/laowangbenzun/QSL-card-recorder/releases/tag/v2.4)**（文件名为 `QSL-Card-Recorder-2.4.apk`，附 `.sha256` 校验文件；本地源码构建产物名为 `build/QSL卡片记录-<版本号>.apk`）。
 
 - **系统要求**：Android 7.0（API 24）及以上。
-- **正式版升级**：2.3 正式包与 1.0 / 1.0.1 / 2.0 正式版使用同一正式证书签名，可直接覆盖安装，卡片、照片与通联日志全部保留。
+- **正式版升级**：2.4 正式包与 1.0 / 1.0.1 / 2.0 / 2.3 正式版使用同一正式证书签名，可直接覆盖安装，卡片、照片与通联日志全部保留。
 - **测试包与正式包签名不同**：开发期的调试签名测试包与正式签名包不能互相直接覆盖安装。若要从测试包换到正式包（或反向），请先在「设置 → 数据」导出备份 zip，卸载旧包后安装新包再导入备份。
-- **协议与数据**：首次启动需阅读并同意《用户协议与隐私政策》；覆盖升级至 2.3 时因隐私政策更新（协议版本 v5）会再次确认一次，之后可在「设置 → 其他 → 用户协议与隐私政策」随时查阅（不改变同意状态），或在「撤回同意用户协议」撤回。
+- **协议与数据**：首次启动需阅读并同意《用户协议与隐私政策》；协议版本升至 v6（新增软件更新检查说明）后，已有用户升级会再次确认一次，之后可在「设置 → 其他 → 用户协议与隐私政策」随时查阅（不改变同意状态），或在「撤回同意用户协议」撤回。
 - **卸载即清空**：数据全部保存在应用私有目录，卸载会删除全部卡片、照片与通联日志，卸载前务必先导出备份。
 
 ### 四个页签（支持左右滑动）
@@ -58,7 +55,7 @@
 | 来卡 | 收到的实体卡片：照片、通联字段、合卡明细、详情 |
 | 去卡 | 寄卡清单：待寄出 / 待回卡 / 已回卡，超期提醒 |
 | 通联 | 独立 QSO 通联日志与极速录入（支持 AI 语音速记与音量键 PTT）、主页一言签名 |
-| 设置 | 2.3 新特性入口、外观主题与一言开关、通联与卡片默认值、启动页面、AI 语音速记（提示词/思考强度/语音记录/DeepSeek 配置）、内嵌键盘开关、备份与 ADIF、运行日志、协议、关于 |
+| 设置 | 2.4 新特性入口、软件更新（自动检查开关与手动检查）、外观主题与一言开关、通联与卡片默认值、启动页面、AI 语音速记（提示词/思考强度/语音记录/DeepSeek 配置）、内嵌键盘开关、备份与 ADIF、运行日志、协议、关于 |
 
 ### 新建一张来卡与联动规则
 
@@ -125,7 +122,7 @@ flowchart TD
 
 - **导出 ADIF（.adi 通联日志）**
   - 范围三选一：`全部卡片（来卡 + 去卡）`、`仅来卡`、`仅去卡`。
-  - 通过系统文件创建器（SAF）选择保存位置，生成标准 **ADIF 3.1.4** 文件（文件头含 `ADIF_VER=3.1.4`、`PROGRAMID=QSLCardRecorder`、`PROGRAMVERSION=2.3`），可直接导入 **Log4OM、HRD、N1MM+** 等电脑日志软件。
+  - 通过系统文件创建器（SAF）选择保存位置，生成标准 **ADIF 3.1.4** 文件（文件头含 `ADIF_VER=3.1.4`、`PROGRAMID=QSLCardRecorder`、`PROGRAMVERSION=2.4`），可直接导入 **Log4OM、HRD、N1MM+** 等电脑日志软件。
   - 字段映射：`CALL`（呼号）、`QSO_DATE`（UTC 日期 `yyyyMMdd`）、`TIME_ON`（UTC 时间 `HHmm`）、`BAND`、`FREQ`、`MODE` / `SUBMODE`（`USB`/`LSB` 写为 `MODE=SSB` + `SUBMODE`）、`RST_SENT`、`RST_RCVD`、`GRIDSQUARE`、`MY_GRIDSQUARE`、`QTH`、`MY_CALLSIGN`（本方呼号）、`TX_PWR`（功率）、`MY_RIG`（设备）、`MY_ANTENNA`（天线）、`COMMENT`（备注）；导入兼容 `RIG` / `ANTENNA` 别名。
   - 纸质卡收/寄状态按 `CARD` 介质写入（`QSL_RCVD` / `QSL_RCVD_VIA`、`QSL_SENT` / `QSL_SENT_VIA`、`QSLSDATE`）：来卡已收卡写 `QSL_RCVD=Y`；去卡已回卡写 `QSL_RCVD=Y`，已寄出写 `QSL_SENT=Y` 并附寄出日期，未寄出写 `QSL_SENT=Q`。另写入扩展字段 `APP_QSLCR_CARDTYPE`（`IN`/`OUT`）标识来卡或去卡方向。
   - 多 QSO 合卡会展开成多条独立 `<EOR>` 记录；未填 UTC 时间的记录照常保留导出，并在导出完成提示中说明条数。
@@ -187,7 +184,8 @@ flowchart TD
 
 **App 申请了哪些权限？为什么拍照、选图、存相册不需要权限？**
 
-- App 只声明 `INTERNET`（用于你主动触发的 AI 语音速记联网与主页一言签名）与 `RECORD_AUDIO`（仅在你主动按住说话或长按音量键录音时使用麦克风）两项权限，**不声明** `CAMERA`、`READ/WRITE_EXTERNAL_STORAGE` 等存储或相机权限；清单中 `allowBackup="false"`（禁止 ADB 备份导出应用私有数据）。原始语音只在内存处理，绝不落盘。
+- App 只声明 `INTERNET`（用于你主动触发的 AI 语音速记联网、主页一言签名，以及默认开启且可在设置中关闭的软件更新检查）与 `RECORD_AUDIO`（仅在你主动按住说话或长按音量键录音时使用麦克风）两项权限，**不声明** `CAMERA`、`READ/WRITE_EXTERNAL_STORAGE` 等存储或相机权限；清单中 `allowBackup="false"`（禁止 ADB 备份导出应用私有数据）。原始语音只在内存处理，绝不落盘。
+- **软件更新检查**：默认开启，最多每 24 小时向 GitHub 公开的正式版发布接口 `https://api.github.com/repos/laowangbenzun/QSL-card-recorder/releases/latest` 查询一次，仅获取版本号、更新说明和下载链接并在本机比对；请求不携带呼号、通联日志、卡片、位置或设备标识。可在「设置 → 软件更新」关闭自动检查（关闭后仍可手动检查），发现新版时只展示更新说明与下载/发布页链接，不会自动下载或安装。
 - **拍照**：通过系统相机 Intent 调起你手机自带的相机应用拍摄。Android 10（API 29）及以上支持直接在 App 内拍照并导入私有目录，导入完成后自动清理公共相册中的临时原图（极少数情况下拍照后进程被系统强杀，公共相册可能残留该次未导入的临时照片，可在相册自行删除）；Android 7.0–9.0（API 24–28）设备可先用系统相机拍照，再回到 App 内从相册选入。
 - **选图 / 导出备份 / 导出 ADIF / 保存到相册**：选图与导出文件均通过系统文档选择器（SAF / `ACTION_GET_CONTENT` / `ACTION_CREATE_DOCUMENT`）由你指定单个文件；「保存到相册」在 Android 10+ 通过 MediaStore 直接写入系统相册 `Pictures/QSL卡片`（免权限），Android 7–9 回退系统另存面板，因此不需要申请整张存储的读写权限。
 
@@ -251,7 +249,7 @@ cd QSL-card-recorder
 ./build.sh
 ```
 
-产物为 `build/QSL卡片记录-<版本号>.apk`（例如当前版本 `build/QSL卡片记录-2.3.apk`），同目录生成 `.sha256` 校验文件。
+产物为 `build/QSL卡片记录-<版本号>.apk`（例如当前版本 `build/QSL卡片记录-2.4.apk`），同目录生成 `.sha256` 校验文件。
 
 ### 签名
 
@@ -287,7 +285,7 @@ keyPassword=你的密钥密码
 
 ### 运行数据层与界面测试
 
-仓库的 `tests/` 目录内置了基于 **JUnit4 + Robolectric** 的测试（无需连接真机，直接运行真实的 SQLite、`Backup`、`AdifIO`、`MainActivity`、`EditCardActivity` 等代码）。当前共 **125 项测试**，覆盖以下 6 个测试类：
+仓库的 `tests/` 目录内置了基于 **JUnit4 + Robolectric** 的测试（无需连接真机，直接运行真实的 SQLite、`Backup`、`AdifIO`、`MainActivity`、`EditCardActivity` 等代码）。当前共 **226 项测试**，覆盖以下 11 个测试类：
 
 - `BackupDbTest`：数据库、备份导入导出安全与事务回滚
 - `ActivitySmokeTest`：各 Activity 生命周期、界面渲染、协议查阅与关于页
@@ -295,6 +293,11 @@ keyPassword=你的密钥密码
 - `AdifIOTest`：ADIF 解析、导入查重合并与导出字段映射
 - `MultiQsoCardTest`：多 QSO 合卡、同次通联联动与批量合并照片保护
 - `HyperUiMotionTest`：主题切换、动效与玻璃组件状态、合规文案与版本日志
+- `Round29GearPowerTest`：设备、天线、功率字段全链路与 AI 提示词同步
+- `Round30HitokotoTest`：一言签名默认开启、协议 v6、设置开关与说明感叹号弹窗
+- `Round31UxMotionTest`：多选返回、大图保存相册、关于页署名与发布权限守卫
+- `Round32VoiceFixesTest`：语音定性功率保留到备注、思考档 token 预算与截断重试
+- `Round33UpdateTest`：更新版本解析、24 小时节流与总开关、设置入口、弹窗链接安全与启动自动检查
 
 运行方式：
 
@@ -307,7 +310,7 @@ keyPassword=你的密钥密码
 ## 目录结构
 
 ```
-AndroidManifest.xml            # 应用清单（versionCode 50 / 2.3，仅 INTERNET 与 RECORD_AUDIO 两项权限）
+AndroidManifest.xml            # 应用清单（versionCode 51 / 2.4，仅 INTERNET 与 RECORD_AUDIO 两项权限）
 build.sh                       # 完整构建脚本（aapt → javac → d8 → 打包 → 对齐 → 签名）
 CHANGELOG.md                   # 正式版更新日志（仅正式版）
 CHANGELOG-TEST.md              # 开发期测试包更新日志归档
@@ -320,12 +323,15 @@ src/com/laowangbenzun/qslcard/
 ├── CardDetailActivity.java    # 卡片详情与合卡通联明细展示
 ├── ImageViewerActivity.java   # 全屏看图、「图片详情」数据面板、图片目录与保存到相册
 ├── ZoomImageView.java         # 图片缩放与拖动
-├── WelcomeActivity.java       # 2.3 大版本更新欢迎页（首次自动展示 + 随时回看）
-├── AboutActivity.java         # 关于页（版本、作者、开源许可、2.3 新特性入口、正式版更新日志）
+├── WelcomeActivity.java       # 2.4 版本更新欢迎页（首次自动展示 + 随时回看）
+├── AboutActivity.java         # 关于页（版本、作者、开源许可、2.4 新特性入口、正式版更新日志）
 ├── AgreementActivity.java     # 用户协议与隐私政策（首启确认 / 设置内纯查阅模式）
-├── Consent.java               # 协议同意状态与协议版本号（VERSION = 5）
+├── Consent.java               # 协议同意状态与协议版本号（VERSION = 6）
 ├── LogActivity.java           # 运行与崩溃日志查看、复制与两处日志同步清空
-├── SettingsPanel.java         # 设置面板：外观与一言、默认值与启动页、AI 语音速记、内嵌键盘、备份与 ADIF、协议、关于
+├── SettingsPanel.java         # 设置面板：软件更新、外观与一言、默认值与启动页、AI 语音速记、内嵌键盘、备份与 ADIF、协议、关于
+├── UpdateClient.java          # GitHub 正式版接口、版本解析/比较与可注入的 HTTPS 传输
+├── UpdateManager.java         # 自动/手动检查调度、同意与总开关、24 小时节流与测试注入
+├── UpdateUi.java              # 新版本弹窗、发布说明与安全的 http/https 链接打开
 ├── QslDb.java                 # SQLite 数据库、迁移、同一次通联判定与合卡事务合并
 ├── QslCard.java               # 卡片主数据模型（含全部 QSO 扩展字段）
 ├── QsoItem.java               # 合卡中的单条附加通联明细模型
@@ -394,4 +400,3 @@ src/com/laowangbenzun/qslcard/
 同时，「**QSL卡片记录**」名称及作者官方标识归作者 BH6TJU 所有；未经作者许可，请勿冒用官方名义发布修改版或暗示官方背书（例如把自己修改后分发的版本称为「官方版」）。
 
 向本仓库提交 Pull Request，即表示同意以 GPLv3 授权你的贡献。
-

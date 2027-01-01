@@ -54,7 +54,7 @@ public final class HitokotoClient {
                 conn.setUseCaches(false);
                 conn.setInstanceFollowRedirects(true);
                 conn.setRequestProperty("Accept", "application/json");
-                conn.setRequestProperty("User-Agent", "QSLCardRecorder-Android/2.3");
+                conn.setRequestProperty("User-Agent", "QSLCardRecorder-Android/2.4");
                 int code = conn.getResponseCode();
                 String enc = conn.getContentEncoding();
                 if (code >= 200 && code < 300) {

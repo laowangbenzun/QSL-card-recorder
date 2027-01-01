@@ -89,7 +89,7 @@ public class WelcomeActivity extends BasePage {
         sv.addView(content, new ScrollView.LayoutParams(-1, -2));
         rootFrame.addView(sv, new FrameLayout.LayoutParams(-1, -1));
 
-        // Hero 区：定制「QSL 卡片叠层 + 2.3」徽章插画
+        // Hero 区：定制「QSL 卡片叠层 + 2.4」徽章插画
         HeroEmblemView heroEmblem = new HeroEmblemView(this, p);
         LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(dp(148), dp(148));
         elp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -97,7 +97,7 @@ public class WelcomeActivity extends BasePage {
         content.addView(heroEmblem, elp);
         animateHeroEmblem(heroEmblem);
 
-        TextView pill = text("2.3 正式版", 12f, p.accent);
+        TextView pill = text("2.4 正式版", 12f, p.accent);
         pill.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         pill.setLetterSpacing(0.08f);
         pill.setGravity(Gravity.CENTER);
@@ -108,7 +108,7 @@ public class WelcomeActivity extends BasePage {
         plp.topMargin = dp(4);
         content.addView(pill, plp);
 
-        TextView title = text("欢迎来到 2.3", 33f, p.text);
+        TextView title = text("欢迎来到 2.4", 33f, p.text);
         title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         title.setLetterSpacing(0.02f);
         title.setGravity(Gravity.CENTER);
@@ -124,7 +124,7 @@ public class WelcomeActivity extends BasePage {
         s1lp.topMargin = dp(10);
         content.addView(sub1, s1lp);
 
-        TextView sub2 = text("从一张 QSL 卡，到完整的通联日志与灵动体验", 12.5f, withAlpha(p.sub, 0xC8));
+        TextView sub2 = text("更可靠的语音解析，更可控的联网体验", 12.5f, withAlpha(p.sub, 0xC8));
         sub2.setGravity(Gravity.CENTER);
         sub2.setLetterSpacing(0.02f);
         LinearLayout.LayoutParams s2lp = new LinearLayout.LayoutParams(-1, -2);
@@ -141,10 +141,10 @@ public class WelcomeActivity extends BasePage {
         secRow.setOrientation(LinearLayout.HORIZONTAL);
         secRow.setGravity(Gravity.CENTER_VERTICAL);
         secRow.setPadding(dp(6), 0, dp(6), 0);
-        TextView secTitle = text("本次重磅更新", 16.5f, p.text);
+        TextView secTitle = text("本次更新亮点", 16.5f, p.text);
         secTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         secRow.addView(secTitle, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView secCount = text("7 大核心进化", 12f, p.accent);
+        TextView secCount = text("7 项贴心改进", 12f, p.accent);
         secCount.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         secRow.addView(secCount, new LinearLayout.LayoutParams(-2, -2));
         LinearLayout.LayoutParams srlp = new LinearLayout.LayoutParams(-1, -2);
@@ -196,7 +196,7 @@ public class WelcomeActivity extends BasePage {
         FrameLayout.LayoutParams scLp = new FrameLayout.LayoutParams(-1, dp(118), Gravity.BOTTOM);
         rootFrame.addView(scrim, scLp);
 
-        TextView cta = Ui.primaryButton(this, p, "开启 2.3 新体验");
+        TextView cta = Ui.primaryButton(this, p, "开启 2.4 新体验");
         cta.setTextSize(16.5f);
         cta.setLetterSpacing(0.06f);
         cta.setPadding(dp(20), dp(12), dp(20), dp(12));
@@ -242,40 +242,40 @@ public class WelcomeActivity extends BasePage {
     private FeatureSpec[] buildFeatures() {
         return new FeatureSpec[]{
                 new FeatureSpec(KIND_SIGNAL, 0xFF2B7FFF, 0xFF23B9F2,
-                        "AI 语音速记", tagColor(0xFF1E6FF2, 0xFF7DB8FF), p.accentSoft,
-                        "AI 语音速记与 PTT 原声",
-                        "按住说话或长按音量下键原声录音，DeepSeek 双引擎配合随本方呼号动态更新的提示词，一句话填入呼号、信号报告、频率与电台参数；内置本台近形呼号与设备谐音纠错。",
-                        new String[]{"按住说话", "音量键 PTT", "动态提示词"}),
+                        "语音修复", tagColor(0xFF1E6FF2, 0xFF7DB8FF), p.accentSoft,
+                        "定性功率不再丢",
+                        "「高功率发射」「100 瓦」等口语功率不再被忽略：明确的数字功率继续写入功率栏，「高功率」等定性描述保留到备注；QRP 不擅自补数字，频率、信号报告也不会被误判成功率。",
+                        new String[]{"高功率", "备注保留", "数字功率"}),
                 new FeatureSpec(KIND_STACK, 0xFF6D5DF6, 0xFFA855F7,
-                        "通联日志", tagColor(0xFF7C3AED, 0xFFB794F6), 0x1F7C3AED,
-                        "通联日志与呼号键盘",
-                        "底部新增「通联」独立页签，QSO 日志独立入库并与卡片双向流转；呼号输入配备历史联想内嵌键盘，设备、天线与功率贯穿录入、备份与 ADIF 导出。",
-                        new String[]{"通联 Tab", "内嵌键盘", "设备/天线"}),
+                        "语音修复", tagColor(0xFF7C3AED, 0xFFB794F6), 0x1F7C3AED,
+                        "思考预算更充裕",
+                        "思考模式输出预算提升至 8192 / 16384 tokens，关闭思考保持 380；遇到 length 截断自动把预算翻倍重试一次，仍无法完成才退回本地规则并说明原因，减少空白输出与误报解析失败。",
+                        new String[]{"思考预算", "自动重试", "本地兜底"}),
                 new FeatureSpec(KIND_ADIF, 0xFF0EA5E9, 0xFF2DD4BF,
-                        "统计与对账", tagColor(0xFF0284C7, 0xFF67E8F9), 0x1A0EA5E9,
-                        "通联统计与离线对账",
-                        "柔光玻璃统计看板一屏掌握通联趋势、波段、模式与前缀分布；支持导入 LoTW / eQSL 的 ADIF 离线对账，按同一次通联口径批量回填去卡回卡状态并自动留存安全快照。",
-                        new String[]{"通联看板", "LoTW / eQSL", "安全快照"}),
+                        "软件更新", tagColor(0xFF0284C7, 0xFF67E8F9), 0x1A0EA5E9,
+                        "每日检查软件更新",
+                        "启动后最多每 24 小时查询一次 GitHub 公开的正式版发布信息，只读取版本号、更新说明与下载链接，不携带呼号、日志或设备标识；发现新版本时展示当前/最新版本与 APK、发布页入口，不自动下载或安装。",
+                        new String[]{"每 24 小时", "只读发布信息", "不自动安装"}),
                 new FeatureSpec(KIND_PRISM, 0xFF4F8CFF, 0xFFB56CFF,
-                        "灵动体验", tagColor(0xFF6366F1, 0xFFA5B4FC), 0x1A6366F1,
-                        "一言签名与界面焕新",
-                        "主界面新增「一言」签名胶囊，每次启动仅获取一次文艺短句，点按本地轮换、长按查看原句与出处；第 4 枚导航图标微动画与通联页动效全面补齐。",
-                        null),
+                        "界面打磨", tagColor(0xFF6366F1, 0xFFA5B4FC), 0x1A6366F1,
+                        "设置页说明更清爽",
+                        "把「一言签名」与「内嵌呼号键盘」下方的大段说明收进开关旁的感叹号按钮，点按弹出「启动与输入说明」查看全文；同时新增独立的「软件更新」分组，设置页更简洁，原有开关逻辑保持不动。",
+                        new String[]{"感叹号入口", "弹窗说明", "开关不变"}),
                 new FeatureSpec(KIND_THEME, p.dark ? 0xFF64748B : 0xFF475569, p.dark ? 0xFF334155 : 0xFF1E293B,
-                        "顺手交互", tagColor(0xFF475569, 0xFFCBD5E1), 0x1A64748B,
-                        "交互细节精准打磨",
-                        "多选状态下按返回键优先退出多选，不再误退应用；启动页面与默认值设置统一，新建卡片与通联录入共享默认波段、模式、功率与设备，工作台按你习惯定制。",
-                        null),
+                        "联网可控", tagColor(0xFF475569, 0xFFCBD5E1), 0x1A64748B,
+                        "自动更新可关闭",
+                        "「设置 → 软件更新」可以关闭自动检查，关闭后仍可随时手动检查；自动检查失败静默不打扰，手动检查才提示无更新或失败原因；发现新版本点「稍后」不会在同一天反复弹窗。",
+                        new String[]{"设置开关", "手动检查", "失败静默"}),
                 new FeatureSpec(KIND_SWIPE, 0xFFFF9A3E, 0xFFFB7185,
-                        "大图升级", tagColor(0xFFEA580C, 0xFFFDBA74), 0x1AF97316,
-                        "图片目录与一键存相册",
-                        "全屏大图详情新增图片目录完整路径显示（长按可复制），右上角与详情弹窗内均可一键「保存到相册」，原图无损存入系统相册 QSL卡片 目录，全程零存储权限。",
-                        new String[]{"图片目录", "保存到相册", "零存储权限"}),
+                        "隐私透明", tagColor(0xFFEA580C, 0xFFFDBA74), 0x1AF97316,
+                        "协议升级至 v6",
+                        "用户协议与隐私政策升级至协议 v6，补充软件更新检查的联网用途与数据范围：仅访问 GitHub 公开正式版发布接口，不读取或上传呼号、日志与设备标识；系统权限仍严格只有网络与麦克风两项。",
+                        new String[]{"协议 v6", "联网用途", "两项权限"}),
                 new FeatureSpec(KIND_SHIELD, 0xFF10B981, 0xFF34D399,
-                        "安心守护", tagColor(0xFF059669, 0xFF6EE7B7), 0x1A10B981,
-                        "最小权限与透明协议",
-                        "系统权限严格只有网络与麦克风两项：麦克风仅在主动录音时使用，原始音频绝不落盘；一言签名与联网语音均可自主掌控，提示词与语音历史透明可查。",
-                        null)
+                        "正式版", tagColor(0xFF059669, 0xFF6EE7B7), 0x1A10B981,
+                        "版本与日志同步",
+                        "欢迎页、设置页横幅、关于页入口、关于页日志、ADIF PROGRAMVERSION 与网络 User-Agent 统一升级到 2.4；versionName 2.4 / versionCode 51 与旧正式版共用同一证书，可直接覆盖安装并保留全部数据。",
+                        new String[]{"ADIF 2.4", "入口同步", "同一证书"})
         };
     }
 
@@ -502,7 +502,7 @@ public class WelcomeActivity extends BasePage {
         return Motion.dp(this, v);
     }
 
-    /** Hero 专属插画：双层 QSL 卡片叠层 + 2.0 主字 + 电波光弧 + 摩斯电码“73”点缀。 */
+    /** Hero 专属插画：双层 QSL 卡片叠层 + 2.4 主字 + 电波光弧 + 摩斯电码“73”点缀。 */
     private static final class HeroEmblemView extends View {
         private final boolean dark;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
@@ -605,7 +605,7 @@ public class WelcomeActivity extends BasePage {
             p.setTextSize(52f);
             p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
             p.setColor(0xFFFFFFFF);
-            canvas.drawText("2.3", 0f, 19f, p);
+            canvas.drawText("2.4", 0f, 19f, p);
 
             // 底部摩斯电码 “73”（--... ...--）彩蛋
             drawMorse73(canvas);

@@ -80,12 +80,12 @@ public class AboutActivity extends BasePage {
         name.setPadding(0, dp(12), 0, 0);
         content.addView(name, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView ver = text("版本 " + versionName() + " \u00b7 语音速记可选联网 · 一言可关闭", 12.5f, p.sub);
+        TextView ver = text("版本 " + versionName() + " \u00b7 语音速记可选联网 · 一言与更新可关闭", 12.5f, p.sub);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(6), 0, dp(16));
         content.addView(ver, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView whatsNewBtn = Ui.primaryButton(this, p, "2.3 新特性一览");
+        TextView whatsNewBtn = Ui.primaryButton(this, p, "2.4 新特性一览");
         whatsNewBtn.setTextSize(14.5f);
         whatsNewBtn.setPadding(dp(16), dp(11), dp(16), dp(11));
         whatsNewBtn.setOnClickListener(new View.OnClickListener() {
@@ -101,7 +101,8 @@ public class AboutActivity extends BasePage {
         LinearLayout descCard = card();
         TextView desc = text("为业余无线电爱好者准备的 QSL 卡片收藏册。"
                 + "记录呼号、通联日期、波段、模式和卡片正反面照片，方便日后查找与回卡。"
-                + "卡片与通联数据只保存在本机；仅在你主动使用 AI 语音速记或点击测试连接时，才会按所选模式调用第三方语音识别或大模型接口。", 14, p.text);
+                + "卡片与通联数据只保存在本机；仅在你主动使用 AI 语音速记或点击测试连接时，才会按所选模式调用第三方语音识别或大模型接口。"
+                + "软件更新检查默认开启、最多每天查询一次 GitHub 公开的正式版信息（仅获取版本号、更新说明和下载链接，不携带呼号、日志或设备标识），可在设置中关闭，也可随时手动检查。", 14, p.text);
         desc.setLineSpacing(dp(4), 1f);
         desc.setPadding(dp(16), dp(14), dp(16), dp(14));
         descCard.addView(desc, new LinearLayout.LayoutParams(-1, -2));

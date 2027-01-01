@@ -290,7 +290,7 @@ public class ActivitySmokeTest {
         assertNotNull("已发布的 2.0 正式版日志仍需保留在下方",
                 findByText(root, "2.0"));
         assertNotNull("历史正式版 1.0.1 日志仍需保留", findByText(root, "1.0.1"));
-        assertNotNull("关于页必须有 2.0 新特性一览入口按钮", findByText(root, "2.3 新特性一览"));
+        assertNotNull("关于页必须有 2.4 新特性一览入口按钮", findByText(root, "2.4 新特性一览"));
         assertNotNull("关于页底部灰色构建字已更新",
                 findByText(root, "使用 DeepSeek V4.1 Flash / Kimi K3.2 Flash 构建"));
         c.pause().stop().destroy();

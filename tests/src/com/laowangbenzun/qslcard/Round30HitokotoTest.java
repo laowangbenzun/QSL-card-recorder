@@ -34,7 +34,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.*;
 
-/** 第 30 号测试包专项：主页一言签名（默认开启、每次启动仅 GET 一次、点按本地换句不联网、隐私政策更新与 Consent.VERSION 5）。 */
+/** 第 30 号测试包专项：主页一言签名（默认开启、每次启动仅 GET 一次、点按本地换句不联网、隐私政策更新与 Consent.VERSION 6）。 */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34, manifest = Config.NONE)
 public class Round30HitokotoTest {
@@ -117,7 +117,7 @@ public class Round30HitokotoTest {
 
     @Test
     public void testConsentVersionPrivacyTextAndDefaultSwitch() throws Exception {
-        assertEquals("协议新增默认开启的一言启动联网拉取，必须升级同意版本号", 5, Consent.VERSION);
+        assertEquals("协议新增一言与默认开启的更新检查，必须升级同意版本号", 6, Consent.VERSION);
         ctx.getSharedPreferences("defaults", Context.MODE_PRIVATE).edit().remove("hitokoto_enabled").commit();
         assertTrue("一言签名默认应为开启", Defaults.hitokotoEnabled(ctx));
         Defaults.setHitokotoEnabled(ctx, false);
@@ -128,11 +128,14 @@ public class Round30HitokotoTest {
         Field f = AgreementActivity.class.getDeclaredField("AGREEMENT");
         f.setAccessible(true);
         String text = (String) f.get(null);
-        assertTrue(text.contains("2026年12月28日"));
+        assertTrue(text.contains("2027年1月1日"));
         assertTrue(text.contains("https://v1.hitokoto.cn"));
         assertTrue(text.contains("主页一言签名"));
         assertTrue(text.contains("每次应用启动"));
-        assertTrue(text.contains("不使用上述语音功能且关闭主页一言签名时"));
+        assertTrue(text.contains("软件更新检查"));
+        assertTrue(text.contains("https://api.github.com/repos/laowangbenzun/QSL-card-recorder/releases/latest"));
+        assertTrue(text.contains("关闭自动检查"));
+        assertTrue(text.contains("不使用上述语音功能、关闭主页一言签名且不启用软件更新检查时"));
         assertTrue("协议须明确关闭开关后不再发起一言请求", text.contains("不再发起一言网络请求"));
         assertTrue("原有 INTERNET 与麦克风最小权限说明必须保留",
                 text.contains("INTERNET") && text.contains("RECORD_AUDIO") && text.contains("不保存原始音频文件"));
@@ -379,6 +382,30 @@ public class Round30HitokotoTest {
         ac.pause().stop().destroy();
     }
 
+    @Test
+    public void testStartupInputHintCollapsesIntoInfoDialog() throws Exception {
+        ActivityController<android.app.Activity> ac = Robolectric.buildActivity(android.app.Activity.class).setup();
+        SettingsPanel panel = new SettingsPanel(ac.get(), new Palette(ac.get()));
+        assertFalse("两段长说明不应再直接铺在设置页",
+                hasTextContaining(panel, "默认开启：每次应用启动向公益接口一言"));
+        View icon = findByContentDescription(panel, "启动与输入说明");
+        assertNotNull("主页一言签名开关旁必须有感叹号说明入口", icon);
+        View toggle = findToggleTrackForLabel(panel, "主页一言签名");
+        assertNotNull(toggle);
+        assertSame("感叹号应与开关位于同一设置行", toggle.getParent(), icon.getParent());
+        assertTrue("感叹号应可点击", icon.performClick());
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        AlertDialog dlg = ShadowAlertDialog.getLatestAlertDialog();
+        assertNotNull(dlg);
+        assertTrue(dlg.isShowing());
+        String text = dialogText(dlg);
+        assertTrue("说明弹窗应保留主页一言完整说明",
+                text.contains("「主页一言签名」默认开启：每次应用启动向公益接口一言"));
+        assertTrue("说明弹窗应保留呼号输入键盘说明",
+                text.contains("内嵌呼号键盘在呼号框聚焦时自动弹出"));
+        ac.pause().stop().destroy();
+    }
+
     private static String dialogText(AlertDialog dlg) {
         if (dlg == null || dlg.getWindow() == null) return "";
         StringBuilder sb = new StringBuilder();
@@ -414,6 +441,31 @@ public class Round30HitokotoTest {
                 }
                 View deep = findToggleTrackForLabel(child, label);
                 if (deep != null) return deep;
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasTextContaining(View root, String needle) {
+        if (root instanceof TextView && ((TextView) root).getText().toString().contains(needle)) return true;
+        if (root instanceof android.view.ViewGroup) {
+            android.view.ViewGroup vg = (android.view.ViewGroup) root;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                if (hasTextContaining(vg.getChildAt(i), needle)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static View findByContentDescription(View root, String desc) {
+        if (root == null) return null;
+        CharSequence cd = root.getContentDescription();
+        if (cd != null && desc.contentEquals(cd)) return root;
+        if (root instanceof android.view.ViewGroup) {
+            android.view.ViewGroup vg = (android.view.ViewGroup) root;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View found = findByContentDescription(vg.getChildAt(i), desc);
+                if (found != null) return found;
             }
         }
         return null;

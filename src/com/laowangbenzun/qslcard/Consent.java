@@ -6,7 +6,7 @@ import android.content.SharedPreferences;
 /** 用户协议同意状态。协议内容变更时把 VERSION 加 1，老用户会重新确认。 */
 public final class Consent {
 
-    public static final int VERSION = 5;
+    public static final int VERSION = 6;
 
     private Consent() {
     }

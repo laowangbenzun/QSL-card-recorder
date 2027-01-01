@@ -697,8 +697,8 @@ public class Round31UxMotionTest {
     }
 
     @Test
-    public void testManifestStillOnlyTwoPermissionsAndConsentFive() throws Exception {
-        assertEquals(5, Consent.VERSION);
+    public void testManifestStillOnlyTwoPermissionsAndConsentSix() throws Exception {
+        assertEquals(6, Consent.VERSION);
         File mf = new File("AndroidManifest.xml");
         if (!mf.isFile()) mf = new File("../AndroidManifest.xml");
         assertTrue(mf.isFile());
@@ -706,7 +706,7 @@ public class Round31UxMotionTest {
         assertEquals(2, xml.split("<uses-permission", -1).length - 1);
         assertFalse(xml.contains("WRITE_EXTERNAL_STORAGE"));
         assertFalse(xml.contains("READ_EXTERNAL_STORAGE"));
-        assertTrue(xml.contains("android:versionName=\"2.3\""));
-        assertTrue(xml.contains("android:versionCode=\"50\""));
+        assertTrue(xml.contains("android:versionName=\"2.4\""));
+        assertTrue(xml.contains("android:versionCode=\"51\""));
     }
 }

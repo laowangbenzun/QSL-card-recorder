@@ -93,6 +93,24 @@ public final class Defaults {
         prefs(c).edit().putBoolean("inline_callsign_kb", v).apply();
     }
 
+    /** 是否每天自动检查软件更新（默认开启；开启后最多每 24 小时联网查询一次 GitHub 正式版）。 */
+    public static boolean autoUpdateCheckEnabled(Context c) {
+        return prefs(c).getBoolean("auto_update_check", true);
+    }
+
+    public static void setAutoUpdateCheckEnabled(Context c, boolean v) {
+        prefs(c).edit().putBoolean("auto_update_check", v).apply();
+    }
+
+    /** 上次检查软件更新的时间（毫秒）；0 表示从未检查过。 */
+    public static long lastUpdateCheckMs(Context c) {
+        return prefs(c).getLong("last_update_check_ms", 0L);
+    }
+
+    public static void setLastUpdateCheckMs(Context c, long v) {
+        prefs(c).edit().putLong("last_update_check_ms", v).apply();
+    }
+
     private static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("defaults", Context.MODE_PRIVATE);
     }

@@ -27,6 +27,16 @@ import java.util.Map;
  */
 public final class AiVoiceEngine {
 
+    /** 关闭思考时只需短 JSON，保持原有小额度与快速返回。 */
+    static final int MAX_TOKENS_NO_THINKING = 380;
+    /** 思考链与最终 JSON 共享 completion 预算，开启思考必须留足余量，避免 length 截断。 */
+    static final int MAX_TOKENS_THINKING_LOW = 8192;
+    static final int MAX_TOKENS_THINKING_HIGH = 16384;
+    static final int READ_TIMEOUT_NO_THINKING_MS = 20000;
+    static final int READ_TIMEOUT_THINKING_MS = 60000;
+    /** 思考模式遇到 length 截断时最多再请求一次，并临时把预算翻倍。 */
+    private static final int THINKING_MAX_ATTEMPTS = 2;
+
     public interface HttpTransport {
         String post(String url, String contentType, byte[] body, Map<String, String> headers,
                     int connectTimeoutMs, int readTimeoutMs) throws Exception;
@@ -180,13 +190,14 @@ public final class AiVoiceEngine {
         sb.append("8. 控制口令：若用户只是说「清空 / 重来 / 取消」，clearCommand 填 true 且其余字段留空；")
           .append("若用户包含「记录 / 保存 / 入库」口令（如「记录 对方呼号 59」或句尾「帮我记录」），正常提取字段并令 saveCommand=true；")
           .append("若整句只是「记录 / 保存」而无任何呼号参数，仅 saveCommand=true。\n");
-        sb.append("9. QTH 与备注严格边界：qth 只填明确地理位置（中文城市/区县地名，或明确英文城市名）；严禁把字母解释法单词（如 uniform、bravo、hotel、tango、tenkou 等）、英文通联虚词（this is / calling / sequence 等）或英文乱码碎片当作 qth 地名，拿不准 qth 一律留空。comment 只填其它通联备注（如天气、便携说明、信号评语等），电台设备型号、天线名称、发射功率必须分别写入专用字段 rig、antenna、power，严禁混进 comment。\n");
+        sb.append("9. QTH 与备注严格边界：qth 只填明确地理位置（中文城市/区县地名，或明确英文城市名）；严禁把字母解释法单词（如 uniform、bravo、hotel、tango、tenkou 等）、英文通联虚词（this is / calling / sequence 等）或英文乱码碎片当作 qth 地名，拿不准 qth 一律留空。comment 只填其它通联备注（如天气、便携说明、信号评语等），电台设备型号、天线名称、具体发射功率数值必须分别写入专用字段 rig、antenna、power，严禁混进 comment。若只说「高功率 / 大功率 / 低功率 / 满功率 / 半功率」等定性功率而没有具体瓦数，power 仍填 \"\"，但必须把该定性描述保留在 comment 中，不要丢弃。\n");
         sb.append("10. 电台设备型号谐音纠错（高发错区）：通联中常提到使用的电台品牌型号，原声转写极易听成谐音，务必结合下表纠正为标准品牌型号后写入设备专用字段 rig（不要写进 comment），且绝不把设备型号当成 call、grid、freq、qth 或天线名称：泉盛 UV-K6 / UV-K5（常被错听为「全是用K6」「全是UVK6」「全顺K6」「拳盛K6」「泉盛用K6」等，统一规范写成「泉盛 UV-K6」或「泉盛 UV-K5」）；宝锋 UV-5R / UV-5RH / UV-82 / UV-9R（「宝丰/宝风/保峰」→「宝锋」，「UV五R」→「UV-5R」）；森海克斯 GT-12；特易通 MD-390；欧讯 KG-UV9D；八重洲（错听「八重州」）FT-70DR / FT-60R / FT-3DR / FT-817ND / FT-891；建伍 TH-D74 / TH-K20A；ICOM（错听「艾可慕/爱可慕」）IC-705 / IC-2730 / ID-52A；协谷 G90 / G106 / X6100；德生 PL-330 / PL-680。型号一律大写并使用标准连字符（如 UV-K6、UV-5R、FT-70DR）。\n");
         sb.append("11. 设备名称（rig）、天线名称（antenna）、发射功率（power）提取规则：\n");
         sb.append("   - rig（设备名称）：通联中提到的电台/手台/车台品牌与型号（无论是本方使用还是对方自报），按规则 10 纠偏后写成标准型号（如「泉盛 UV-K6」「宝锋 UV-5R」「八重洲 FT-70DR」「ICOM IC-705」「协谷 G90」）；只说「用手台」「用车台」未提具体型号可留空或填「手台」「车台」，未提及设备一律填 \"\"。\n");
         sb.append("   - antenna（天线名称）：明确提到的天线类型或型号，写成简洁名称（如「八木」「双段车载」「拉杆」「玻璃钢」「吸盘」「钻石 SG-7900」「NL-770H」）；不要带「天线是」等引导词，天线增益（如 5.5dB）不是天线名称；未提及天线填 \"\"。\n");
-        sb.append("   - power（发射功率，单位瓦 W）：只填纯数字字符串（如 \"5\"、\"10\"、\"0.5\"、\"25\"、\"100\"），严禁带 W / 瓦 / 瓦特 字样。中文数字瓦数必须换算为阿拉伯数字（五瓦→\"5\"、十瓦→\"10\"、二十五瓦→\"25\"、零点五瓦→\"0.5\"、半瓦→\"0.5\"）。严禁把频率 MHz 或信号报告（59/599）当成功率，未明确说出功率瓦数时一律填 \"\"（说了 QRP 但没说具体瓦数也不编造数值）。\n");
+        sb.append("   - power（发射功率，单位瓦 W）：只填纯数字字符串（如 \"5\"、\"10\"、\"0.5\"、\"25\"、\"100\"），严禁带 W / 瓦 / 瓦特 字样。中文数字瓦数必须换算为阿拉伯数字（五瓦→\"5\"、十瓦→\"10\"、二十五瓦→\"25\"、零点五瓦→\"0.5\"、半瓦→\"0.5\"）。严禁把频率 MHz 或信号报告（59/599）当成功率，未明确说出功率瓦数时一律填 \"\"（说了 QRP 但没说具体瓦数也不编造数值）。若只说了「高功率 / 大功率 / 低功率 / 满功率 / 半功率」等定性功率而没有具体瓦数，power 仍填 \"\"，但必须把该定性描述写入 comment（如「高功率发射」），不要丢弃；「小功率」按规则 2 作为 /QRP 后缀，不编造数值。\n");
         sb.append("12. 防幻觉：拿不准的字段一律返回空字符串 \"\"，不要编造数字或呼号。如果主呼号不是十拿九稳，把 1~3 个最可能的其它候选呼号放进 altCalls 数组供用户一键点选（不含本方及近形本台，不含设备型号）。\n");
+        sb.append("【简洁思考】若开启思考，只做必要核对（呼号、设备、天线、功率、备注边界），不要复述整段转写或展开长篇分析，核对完尽快输出最终 JSON。\n");
         sb.append("【输出格式】只输出一个合法 JSON 对象，不要 Markdown 代码块，不要解释文字。固定字段如下：\n");
         sb.append("{\"call\":\"\",\"band\":\"\",\"freq\":\"\",\"mode\":\"\",\"rstSent\":\"\",\"rstRcvd\":\"\",\"grid\":\"\",\"qth\":\"\",\"rig\":\"\",\"antenna\":\"\",\"power\":\"\",\"comment\":\"\",\"clearCommand\":false,\"saveCommand\":false,\"altCalls\":[]}");
         return sb.toString();
@@ -241,8 +252,6 @@ public final class AiVoiceEngine {
         String modelName = (model == null || model.trim().length() == 0)
                 ? VoiceQsoSettings.DEFAULT_MODEL : model.trim();
 
-        JSONObject req = new JSONObject();
-        req.put("model", modelName);
         JSONArray messages = new JSONArray();
         JSONObject mSys = new JSONObject();
         mSys.put("role", "system");
@@ -252,89 +261,141 @@ public final class AiVoiceEngine {
         mUser.put("role", "user");
         mUser.put("content", "请解析以下语音识别转写文本：\n" + transcript.trim());
         messages.put(mUser);
-        req.put("messages", messages);
         String eff = VoiceQsoSettings.normalizeThinkingEffort(thinkingEffort);
         boolean deepSeek = isDeepSeekBaseUrl(baseUrl);
         boolean thinkingOn = deepSeek && !VoiceQsoSettings.THINKING_NONE.equals(eff);
         // 思考链与最终 JSON 共享 completion token 预算：开思考必须留足额度防 length 截断
-        int maxTokens = thinkingOn ? (VoiceQsoSettings.THINKING_HIGH.equals(eff) ? 4000 : 2000) : 380;
-        req.put("max_tokens", maxTokens);
-        if (!thinkingOn) {
-            req.put("temperature", 0.1);
-        }
-        if (deepSeek) {
-            // DeepSeek：关闭思考秒回；低档/高档思考显式指定 reasoning_effort；强制 JSON 对象输出
-            JSONObject thinking = new JSONObject();
-            thinking.put("type", thinkingOn ? "enabled" : "disabled");
-            req.put("thinking", thinking);
-            if (thinkingOn) {
-                req.put("reasoning_effort", eff);
-            }
-            JSONObject rf = new JSONObject();
-            rf.put("type", "json_object");
-            req.put("response_format", rf);
-        }
+        int maxTokens = thinkingOn
+                ? (VoiceQsoSettings.THINKING_HIGH.equals(eff) ? MAX_TOKENS_THINKING_HIGH : MAX_TOKENS_THINKING_LOW)
+                : MAX_TOKENS_NO_THINKING;
+        int readTimeout = thinkingOn ? READ_TIMEOUT_THINKING_MS : READ_TIMEOUT_NO_THINKING_MS;
+        int maxAttempts = thinkingOn ? THINKING_MAX_ATTEMPTS : 1;
 
         Map<String, String> headers = new LinkedHashMap<String, String>();
         headers.put("Authorization", "Bearer " + apiKey.trim());
         String url = normalizeChatUrl(baseUrl);
-        String resp;
-        try {
-            resp = transport.post(url, "application/json; charset=utf-8",
-                    req.toString().getBytes(Charset.forName("UTF-8")), headers, 12000, thinkingOn ? 30000 : 20000);
-        } catch (Exception e) {
-            throw new Exception(friendlyError(e, "AI 纠错接口调用失败"), e);
-        }
-
-        VoiceQsoResult parsed;
         String llmRawContent = "";
         String reasoningContent = "";
-        try {
-            ChatMessage cm = parseChatMessage(resp, thinkingOn);
-            llmRawContent = cm.content != null ? cm.content : "";
-            reasoningContent = cm.reasoningContent != null ? cm.reasoningContent : "";
-            parsed = parseAndSanitizeContent(cm.content, hints, transcript);
-            parsed.rawText = transcript.trim();
-            parsed.source = "AI";
-            parsed.asrTranscript = transcript.trim();
-            parsed.llmRawOutput = llmRawContent;
-            parsed.systemPromptUsed = sysPrompt;
-            parsed.reasoningContent = reasoningContent;
-        } catch (Exception parseEx) {
-            // AI 输出无法解析时本地规则抢救（保留 AI 原始输出、思考过程与提示词供历史诊断查看）
-            if (thinkingOn && (reasoningContent == null || reasoningContent.length() == 0)) {
-                reasoningContent = extractReasoningQuietly(resp);
+        for (int attempt = 0; attempt < maxAttempts; attempt++) {
+            JSONObject req = new JSONObject();
+            req.put("model", modelName);
+            req.put("messages", messages);
+            req.put("max_tokens", maxTokens);
+            if (!thinkingOn) {
+                req.put("temperature", 0.1);
             }
-            VoiceQsoResult local = VoiceQsoParser.parse(transcript, hints);
-            local.rawText = transcript.trim();
-            local.source = "LOCAL";
-            String pe = parseEx.getMessage();
-            if (pe != null && pe.contains("截断")) {
-                local.note = "AI 输出被截断（思考超出 token 预算），已用本地规则解析";
-            } else {
-                local.note = "AI 输出格式异常，已用本地规则解析";
+            if (deepSeek) {
+                // DeepSeek：关闭思考秒回；低档/高档思考显式指定 reasoning_effort；强制 JSON 对象输出
+                JSONObject thinking = new JSONObject();
+                thinking.put("type", thinkingOn ? "enabled" : "disabled");
+                req.put("thinking", thinking);
+                if (thinkingOn) {
+                    req.put("reasoning_effort", eff);
+                }
+                JSONObject rf = new JSONObject();
+                rf.put("type", "json_object");
+                req.put("response_format", rf);
             }
-            local.asrTranscript = transcript.trim();
-            local.llmRawOutput = llmRawContent;
-            local.systemPromptUsed = sysPrompt;
-            local.reasoningContent = reasoningContent;
-            return local;
-        }
 
-        // 若 AI 什么都没解析出来，但本地规则能识别出有效呼号/字段，自动用本地规则补强
-        if (!parsed.hasAnyField()) {
-            VoiceQsoResult local = VoiceQsoParser.parse(transcript, hints);
-            if (local.hasAnyField()) {
+            String resp;
+            try {
+                resp = transport.post(url, "application/json; charset=utf-8",
+                        req.toString().getBytes(Charset.forName("UTF-8")), headers, 12000, readTimeout);
+            } catch (Exception e) {
+                if (attempt > 0) {
+                    // 截断后的重试网络失败：保留首轮部分输出，退回本地规则，避免整次识别失败
+                    VoiceQsoResult local = VoiceQsoParser.parse(transcript, hints);
+                    local.rawText = transcript.trim();
+                    local.source = "LOCAL";
+                    local.note = "AI 输出被截断后重试失败，已用本地规则解析";
+                    local.asrTranscript = transcript.trim();
+                    local.llmRawOutput = llmRawContent;
+                    local.systemPromptUsed = sysPrompt;
+                    local.reasoningContent = reasoningContent;
+                    return local;
+                }
+                throw new Exception(friendlyError(e, "AI 纠错接口调用失败"), e);
+            }
+
+            llmRawContent = "";
+            reasoningContent = "";
+            String finishReason = "";
+            try {
+                ChatMessage cm = parseChatMessage(resp, thinkingOn);
+                finishReason = cm.finishReason;
+                llmRawContent = cm.content;
+                reasoningContent = cm.reasoningContent;
+                VoiceQsoResult parsed = parseAndSanitizeContent(cm.content, hints, transcript);
+                parsed.rawText = transcript.trim();
+                parsed.source = "AI";
+                parsed.asrTranscript = transcript.trim();
+                parsed.llmRawOutput = llmRawContent;
+                parsed.systemPromptUsed = sysPrompt;
+                parsed.reasoningContent = reasoningContent;
+                boolean truncated = "length".equalsIgnoreCase(finishReason);
+                if (truncated && attempt + 1 < maxAttempts) {
+                    maxTokens = Math.min(maxTokens * 2, 32768);
+                    continue;
+                }
+
+                // 若 AI 什么都没解析出来，但本地规则能识别出有效呼号/字段，自动用本地规则补强
+                if (!parsed.hasAnyField()) {
+                    VoiceQsoResult local = VoiceQsoParser.parse(transcript, hints);
+                    if (local.hasAnyField()) {
+                        local.rawText = transcript.trim();
+                        local.note = truncated
+                                ? "AI 输出因长度上限被截断，已结合本地规则兜底解析"
+                                : "已结合本地规则兜底解析";
+                        local.asrTranscript = transcript.trim();
+                        local.llmRawOutput = parsed.llmRawOutput;
+                        local.systemPromptUsed = sysPrompt;
+                        local.reasoningContent = reasoningContent;
+                        return local;
+                    }
+                }
+                if (truncated) {
+                    parsed.note = parsed.note.length() == 0
+                            ? "AI 输出因长度上限被截断，已保留可解析字段"
+                            : parsed.note + "；AI 输出因长度上限被截断，已保留可解析字段";
+                }
+                return parsed;
+            } catch (Exception parseEx) {
+                // AI 输出无法解析时本地规则抢救（保留 AI 原始输出、思考过程与提示词供历史诊断查看）
+                if (thinkingOn && (reasoningContent == null || reasoningContent.length() == 0)) {
+                    reasoningContent = extractReasoningQuietly(resp);
+                }
+                String pe = parseEx.getMessage();
+                boolean truncated = "length".equalsIgnoreCase(finishReason)
+                        || (pe != null && pe.contains("截断"));
+                if (thinkingOn && truncated && attempt + 1 < maxAttempts) {
+                    maxTokens = Math.min(maxTokens * 2, 32768);
+                    continue;
+                }
+                VoiceQsoResult local = VoiceQsoParser.parse(transcript, hints);
                 local.rawText = transcript.trim();
-                local.note = "已结合本地规则兜底解析";
+                local.source = "LOCAL";
+                if (truncated) {
+                    local.note = "AI 输出被截断（思考超出 token 预算），已用本地规则解析";
+                } else {
+                    local.note = "AI 输出格式异常，已用本地规则解析";
+                }
                 local.asrTranscript = transcript.trim();
-                local.llmRawOutput = parsed.llmRawOutput;
+                local.llmRawOutput = llmRawContent;
                 local.systemPromptUsed = sysPrompt;
                 local.reasoningContent = reasoningContent;
                 return local;
             }
         }
-        return parsed;
+        // 理论上循环内必定 return，这里保留兜底以满足编译
+        VoiceQsoResult local = VoiceQsoParser.parse(transcript, hints);
+        local.rawText = transcript.trim();
+        local.source = "LOCAL";
+        local.note = "AI 纠错未返回可用结果，已用本地规则解析";
+        local.asrTranscript = transcript.trim();
+        local.llmRawOutput = llmRawContent;
+        local.systemPromptUsed = sysPrompt;
+        local.reasoningContent = reasoningContent;
+        return local;
     }
 
     /** DeepSeek 一步封装：WAV 转写 + AI 纠错（供生产与测试统一调用）。 */
@@ -621,6 +682,14 @@ public final class AiVoiceEngine {
             String pClean = VoiceQsoParser.normalizePowerString(optClean(obj, "power"));
             if (pClean.length() == 0 && sourceForGear.length() > 0) pClean = VoiceQsoParser.extractPowerFromText(sourceForGear);
             out.power = pClean;
+            // 定性功率（如「高功率」）没有具体瓦数：power 保持空串，但把描述补进备注，避免 AI 清洗时丢弃
+            String qualitativePower = VoiceQsoParser.extractQualitativePowerFromText(sourceForGear);
+            if (qualitativePower.length() == 0) {
+                qualitativePower = VoiceQsoParser.extractQualitativePowerFromText(optClean(obj, "power"));
+            }
+            if (qualitativePower.length() > 0) {
+                commentClean = VoiceQsoParser.appendQualitativePowerNote(commentClean, qualitativePower);
+            }
 
             out.comment = commentClean;
             if (out.comment.length() > 60) out.comment = out.comment.substring(0, 60);

@@ -34,6 +34,10 @@ public final class VoiceQsoParser {
             "(?:(?<![A-Z0-9.])(\\d{1,4}(?:\\.\\d+)?)|(?<![A-Z])([零〇一二三四五六七八九十百千万两幺]{1,5}|零点[一二三四五六七八九]|点[一二三四五六七八九]|半))\\s*(瓦特|瓦|W)(?![A-Z0-9])",
             Pattern.CASE_INSENSITIVE);
 
+    /** 定性功率描述（没有具体瓦数）：power 仍填纯数字空串，但描述要写入备注，避免「高功率」等信息丢失。 */
+    private static final Pattern P_POWER_QUALITATIVE = Pattern.compile(
+            "(?:最大功率|最小功率|中等功率|高功率|大功率|中功率|低功率|满功率|半功率|微功率|全功率)(?:发射|工作|通联)?");
+
     /** 「天线」在前的语序（如「天线八木」「天线玻璃钢」）：直接提取后面的类型词，区间连同「天线」前缀一并涂白。 */
     private static final Pattern P_ANT_PREFIX_TYPE = Pattern.compile(
             "天线(双段车载|车载双段|车载|双段|八木|拉杆|玻璃钢|基地|吸盘|手台|短波|倒V|正V|端馈|磁环|鱼竿)");
@@ -154,6 +158,24 @@ public final class VoiceQsoParser {
         if (t.length() == 0) return "";
         t = t.replaceAll("(?i)瓦特|瓦|W", "").trim();
         return parseWattsToNumberString(t);
+    }
+
+    /** 从文本中提取定性功率描述（如「高功率发射」），未提到返回 ""。 */
+    static String extractQualitativePowerFromText(String text) {
+        if (text == null || text.length() == 0) return "";
+        String norm = halfWidthUpper(RadioGearLexicon.normalizeText(text));
+        Matcher m = P_POWER_QUALITATIVE.matcher(norm);
+        if (m.find()) return m.group();
+        return "";
+    }
+
+    /** 将定性功率描述追加到备注；备注已有同类描述时不重复，备注为空时直接作为备注。 */
+    static String appendQualitativePowerNote(String comment, String phrase) {
+        String c = comment == null ? "" : comment.trim();
+        String p = phrase == null ? "" : phrase.trim();
+        if (p.length() == 0) return c;
+        if (extractQualitativePowerFromText(c).length() > 0) return c;
+        return c.length() == 0 ? p : c + " " + p;
     }
 
     /** 把阿拉伯数字字符串或中文数字（含 半/零点X/点X/十点五）解析为 W 数值字符串（范围 0.05~5000W）。 */
@@ -749,6 +771,13 @@ public final class VoiceQsoParser {
                 if (!sameAsFreq && r.power.length() == 0) r.power = w;
             }
             blankRange(mask, mpw.start(), mpw.end());
+        }
+        // 只说「高功率 / 满功率」等定性描述、没有具体瓦数时：power 保持空串，描述放备注，避免丢弃
+        String qualitativePower = extractQualitativePowerFromText(norm);
+        if (qualitativePower.length() > 0) {
+            r.comment = appendQualitativePowerNote(r.comment, qualitativePower);
+            Matcher mqp = P_POWER_QUALITATIVE.matcher(new String(mask));
+            while (mqp.find()) blankRange(mask, mqp.start(), mqp.end());
         }
 
         AntMatch am = extractAntennaInNormalized(new String(mask));

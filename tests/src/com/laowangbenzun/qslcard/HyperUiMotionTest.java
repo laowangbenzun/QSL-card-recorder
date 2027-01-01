@@ -1309,7 +1309,7 @@ public class HyperUiMotionTest {
         assertFalse(text.contains("qrz.com"));
         assertTrue("修正原文错别字“未经营者许可”为“未经作者许可”", text.contains("未经作者许可") && !text.contains("未经营者许可"));
         assertTrue(text.contains("二、数据与隐私") && text.contains("纯本地存储") && text.contains("第三方统计") && text.contains("INTERNET"));
-        assertTrue(text.contains("ADIF") && text.contains("更新日期：2026年"));
+        assertTrue(text.contains("ADIF") && text.contains("更新日期：2027年"));
 
         ActivityController<AgreementActivity> ac = Robolectric.buildActivity(AgreementActivity.class).setup();
         View root = ac.get().getWindow().getDecorView();
@@ -3521,19 +3521,24 @@ public class HyperUiMotionTest {
 
     @Test
     public void testRelease20ChangelogEntryPresentAndVersionUpdated() throws Exception {
+        Changelog.Entry v24 = findChangelogEntry("2.4");
         Changelog.Entry v20 = findChangelogEntry("2.0");
         Changelog.Entry v101 = findChangelogEntry("1.0.1");
         Changelog.Entry v10 = findChangelogEntry("1.0");
-        assertNotNull("2.3 正式版日志必须存在", findChangelogEntry("2.3"));
+        assertNotNull("2.4 正式版日志必须存在", v24);
+        assertNotNull("2.3 正式版日志必须保留", findChangelogEntry("2.3"));
         assertNotNull("2.0 正式版日志必须保留", v20);
+        assertEquals("2027-01-01", v24.date);
+        assertEquals("2.4 应有 8 条正式版更新", 8, v24.items.length);
         assertEquals("2026-12-27", v20.date);
         assertTrue(v20.items.length >= 18);
         assertNotNull(v101);
         assertNotNull(v10);
-        assertEquals("正式版 2.3 发布后日志数组只保留 4 条正式版", 4, Changelog.ALL.length);
-        assertEquals("2.3 必须置顶第 1 条", "2.3", Changelog.ALL[0].version);
-        assertEquals("2.0 排在第 2 条", "2.0", Changelog.ALL[1].version);
-        assertEquals("1.0.1 排在第 3 条", "1.0.1", Changelog.ALL[2].version);
+        assertEquals("正式版 2.4 发布后日志数组只保留 5 条正式版", 5, Changelog.ALL.length);
+        assertEquals("2.4 必须置顶第 1 条", "2.4", Changelog.ALL[0].version);
+        assertEquals("2.3 排在第 2 条", "2.3", Changelog.ALL[1].version);
+        assertEquals("2.0 排在第 3 条", "2.0", Changelog.ALL[2].version);
+        assertEquals("1.0.1 排在第 4 条", "1.0.1", Changelog.ALL[3].version);
         assertEquals("1.0 须排在日志数组末尾", Changelog.ALL.length - 1, java.util.Arrays.asList(Changelog.ALL).indexOf(v10));
         for (Changelog.Entry e : Changelog.ALL) {
             assertFalse("正式版发布后不得残留独立测试版日志条目", e.version.contains("测试版"));
@@ -3543,8 +3548,8 @@ public class HyperUiMotionTest {
         if (!mf.isFile()) mf = new java.io.File("../AndroidManifest.xml");
         assertTrue("应能读取工程 AndroidManifest.xml", mf.isFile());
         String xml = new String(java.nio.file.Files.readAllBytes(mf.toPath()), java.nio.charset.StandardCharsets.UTF_8);
-        assertTrue(xml.contains("android:versionName=\"2.3\""));
-        assertTrue(xml.contains("android:versionCode=\"50\""));
+        assertTrue(xml.contains("android:versionName=\"2.4\""));
+        assertTrue(xml.contains("android:versionCode=\"51\""));
         assertTrue("清单必须注册 WelcomeActivity", xml.contains("android:name=\".WelcomeActivity\""));
     }
 
@@ -3563,17 +3568,18 @@ public class HyperUiMotionTest {
         ActivityController<WelcomeActivity> c1 = Robolectric.buildActivity(WelcomeActivity.class).setup();
         WelcomeActivity act1 = c1.get();
         View root1 = act1.getWindow().getDecorView();
-        assertEquals("欢迎来到 2.3 标题精确匹配", 1, countTextExact(root1, "欢迎来到 2.3"));
+        assertEquals("欢迎来到 2.4 标题精确匹配", 1, countTextExact(root1, "欢迎来到 2.4"));
         assertNotNull(findByText(root1, "每一次空中相遇，都值得被认真珍藏"));
-        assertNotNull(findByText(root1, "2.3 正式版"));
-        assertNotNull(findByText(root1, "本次重磅更新"));
+        assertNotNull(findByText(root1, "2.4 正式版"));
+        assertNotNull(findByText(root1, "本次更新亮点"));
+        assertNotNull(findByText(root1, "7 项贴心改进"));
         assertNotNull(findByText(root1, "73！愿每一次 CQ 都有回响"));
-        View cta = findByText(root1, "开启 2.3 新体验");
+        View cta = findByText(root1, "开启 2.4 新体验");
         assertNotNull(cta);
 
         String[] titles = {
-                "AI 语音速记与 PTT 原声", "通联日志与呼号键盘", "通联统计与离线对账",
-                "一言签名与界面焕新", "交互细节精准打磨", "图片目录与一键存相册", "最小权限与透明协议"
+                "定性功率不再丢", "思考预算更充裕", "每日检查软件更新", "设置页说明更清爽",
+                "自动更新可关闭", "协议升级至 v6", "版本与日志同步"
         };
         for (String s : titles) assertNotNull("欢迎页缺少特性标题：" + s, findByText(root1, s));
 
@@ -3593,7 +3599,7 @@ public class HyperUiMotionTest {
 
         // 点击 CTA 正常关闭
         cta.performClick();
-        assertTrue("点击「开启 2.3 新体验」必须关闭欢迎页", act1.isFinishing());
+        assertTrue("点击「开启 2.4 新体验」必须关闭欢迎页", act1.isFinishing());
         c1.pause().stop().destroy();
 
         // 深色模式完整渲染与主题色适配
@@ -3602,10 +3608,10 @@ public class HyperUiMotionTest {
         WelcomeActivity act2 = c2.get();
         Palette pd = (Palette) getFieldOn(WelcomeActivity.class, act2, "p");
         assertTrue("设置深色模式后欢迎页 Palette.dark 必须为 true", pd.dark);
-        View titleDark = findByText(act2.getWindow().getDecorView(), "欢迎来到 2.3");
+        View titleDark = findByText(act2.getWindow().getDecorView(), "欢迎来到 2.4");
         assertNotNull(titleDark);
         assertEquals(1, countTextExact(act2.getWindow().getDecorView(), "73！愿每一次 CQ 都有回响"));
-        findByText(act2.getWindow().getDecorView(), "开启 2.3 新体验").performClick();
+        findByText(act2.getWindow().getDecorView(), "开启 2.4 新体验").performClick();
         assertTrue(act2.isFinishing());
         c2.pause().stop().destroy();
     }
@@ -3667,8 +3673,8 @@ public class HyperUiMotionTest {
         MainActivity act1 = c1.get();
         callVoidOn(MainActivity.class, act1, "selectPage", new Class<?>[]{int.class, boolean.class}, new Object[]{2, false});
         View panel = (View) getFieldOn(MainActivity.class, act1, "settingsPage");
-        View bannerBtn = findByText(panel, "探索 2.3 新特性");
-        assertNotNull("设置页必须提供「探索 2.3 新特性」入口", bannerBtn);
+        View bannerBtn = findByText(panel, "探索 2.4 新特性");
+        assertNotNull("设置页必须提供「探索 2.4 新特性」入口", bannerBtn);
         Shadows.shadowOf(act1).getNextStartedActivityForResult();
         View clickTarget = bannerBtn;
         while (clickTarget.getParent() instanceof View && !clickTarget.isClickable()) {
@@ -3683,7 +3689,7 @@ public class HyperUiMotionTest {
 
         ActivityController<AboutActivity> c2 = Robolectric.buildActivity(AboutActivity.class).setup();
         AboutActivity act2 = c2.get();
-        View b = findByText(act2.getWindow().getDecorView(), "2.3 新特性一览");
+        View b = findByText(act2.getWindow().getDecorView(), "2.4 新特性一览");
         assertNotNull(b);
         assertTrue(b.isClickable());
         b.performClick();
@@ -4036,18 +4042,31 @@ public class HyperUiMotionTest {
         assertNotNull(findByText(root, "1.0"));
         c.pause().stop().destroy();
 
-        assertEquals("正式版发布只保留 4 条正式版日志", 4, Changelog.ALL.length);
+        assertEquals("正式版发布只保留 5 条正式版日志", 5, Changelog.ALL.length);
+        StringBuilder sb24 = new StringBuilder();
         StringBuilder sb23 = new StringBuilder();
         StringBuilder sb = new StringBuilder();
         for (Changelog.Entry e : Changelog.ALL) {
-            boolean isFormal = "2.3".equals(e.version) || "2.0".equals(e.version) || "1.0.1".equals(e.version) || "1.0".equals(e.version);
-            assertTrue("仅允许 4 个正式版版本号", isFormal);
+            boolean isFormal = "2.4".equals(e.version) || "2.3".equals(e.version) || "2.0".equals(e.version)
+                    || "1.0.1".equals(e.version) || "1.0".equals(e.version);
+            assertTrue("仅允许 5 个正式版版本号", isFormal);
             assertFalse("正式版版本号不得含测试版字样: " + e.version, e.version.contains("测试版"));
             for (String it : e.items) {
                 assertFalse("正式版日志正文不得夹带测试版条目: " + it, it.contains("测试版"));
+                if ("2.4".equals(e.version)) sb24.append(it).append('\n');
                 if ("2.3".equals(e.version)) sb23.append(it).append('\n');
                 if ("2.0".equals(e.version)) sb.append(it).append('\n');
             }
+        }
+        String merged24 = sb24.toString();
+        String[] keys24 = {
+                "软件更新", "GitHub", "每 24 小时", "设置页", "自动检查更新", "检查软件更新", "手动入口",
+                "高功率", "备注", "8192", "16384", "32768", "max_tokens", "length", "退回本地规则",
+                "感叹号", "启动与输入说明", "协议 v6", "INTERNET 与 RECORD_AUDIO 两项",
+                "versionCode 为 51", "ADIF PROGRAMVERSION"
+        };
+        for (String k : keys24) {
+            assertTrue("2.4 合并日志必须覆盖本次更新的关键内容: " + k, merged24.contains(k));
         }
         String merged23 = sb23.toString();
         String[] keys23 = {
@@ -4075,10 +4094,11 @@ public class HyperUiMotionTest {
         String mdText = new String(java.nio.file.Files.readAllBytes(mdFile.toPath()),
                 java.nio.charset.StandardCharsets.UTF_8);
         assertFalse("正式版 CHANGELOG.md 不得残留独立测试版小节", mdText.contains("## [测试版 "));
+        int f24Idx = mdText.indexOf("## [2.4]");
         int f23Idx = mdText.indexOf("## [2.3]");
         int formalIdx = mdText.indexOf("## [2.0]");
-        assertTrue(f23Idx >= 0 && formalIdx > f23Idx);
-        String formalPart = mdText.substring(f23Idx);
+        assertTrue(f24Idx >= 0 && f23Idx > f24Idx && formalIdx > f23Idx);
+        String formalPart = mdText.substring(f24Idx);
         assertFalse("CHANGELOG.md 正式版小节区域不得夹带测试版日志", formalPart.contains("测试版"));
         assertTrue(mdText.contains("## [2.0]") && mdText.contains("## [1.0.1] -") && mdText.contains("## [1.0] -"));
 
@@ -4089,7 +4109,9 @@ public class HyperUiMotionTest {
                 java.nio.charset.StandardCharsets.UTF_8);
         assertTrue("归档文件完整保留最早、2.0 前最后与 2.3 前内部迭代小节",
                 arch.contains("20261226-02") && arch.contains("20261227-13")
-                        && arch.contains("序号 17") && arch.contains("序号 31"));
+                        && arch.contains("序号 17") && arch.contains("序号 31")
+                        && arch.contains("序号 32") && arch.contains("序号 34")
+                        && arch.contains("测试包 20270101-34"));
     }
 
     @Test
@@ -4105,7 +4127,11 @@ public class HyperUiMotionTest {
         assertTrue(text.contains("不共享") || text.contains("共享、转让"));
         assertTrue(text.contains("撤回同意用户协议") && text.contains("用户协议与隐私政策"));
         assertTrue(text.contains("未成年人") && text.contains("除法律法规另有强制性规定外"));
-        assertTrue(text.contains("未经作者许可") && text.contains("更新日期：2026年"));
+        assertTrue(text.contains("未经作者许可") && text.contains("更新日期：2027年"));
+        assertTrue("协议必须说明软件更新检查及 GitHub 接口", text.contains("软件更新检查")
+                && text.contains("api.github.com/repos/laowangbenzun/QSL-card-recorder/releases/latest"));
+        assertTrue("协议必须说明关闭自动检查后仍可手动检查", text.contains("关闭自动检查（关闭后仍可手动检查）"));
+        assertTrue("协议必须保留关闭全部联网功能后的本地说明", text.contains("不启用软件更新检查时"));
 
         // 首启模式保持双按钮
         ActivityController<AgreementActivity> cFirst = Robolectric.buildActivity(AgreementActivity.class).setup();
@@ -4345,20 +4371,22 @@ public class HyperUiMotionTest {
                 assertEquals(0f, fillF.getFloat(v), 1e-4f);
             }
 
-            // 5. 正式版 2.3 发布后：2.3 合并条目置顶，独立测试版条目全部并入，关于页首卡为 2.3
-            Changelog.Entry v23top = Changelog.ALL[0];
-            assertEquals("2.3 正式版必须置顶第 1 条", "2.3", v23top.version);
+            // 5. 正式版 2.4 发布后：2.4 条目置顶，2.3 条目保留，独立测试版条目全部并入，关于页首卡为 2.4
+            Changelog.Entry v24top = Changelog.ALL[0];
+            assertEquals("2.4 正式版必须置顶第 1 条", "2.4", v24top.version);
             for (Changelog.Entry e : Changelog.ALL) {
                 assertFalse("关于页日志不得再含独立测试版条目", e.version.contains("测试版"));
             }
-            int idx23 = java.util.Arrays.asList(Changelog.ALL).indexOf(v23top);
+            int idx24 = java.util.Arrays.asList(Changelog.ALL).indexOf(v24top);
+            int idx23 = java.util.Arrays.asList(Changelog.ALL).indexOf(findChangelogEntry("2.3"));
             int idx20 = java.util.Arrays.asList(Changelog.ALL).indexOf(findChangelogEntry("2.0"));
-            assertTrue("2.3 正式版日志须排在 2.0 正式版日志之上", idx23 >= 0 && idx23 < idx20);
+            assertTrue("2.4 正式版日志须排在 2.3 与 2.0 正式版日志之上",
+                    idx24 >= 0 && idx23 > idx24 && idx23 < idx20);
             StringBuilder mergedBody = new StringBuilder();
-            for (String s : v23top.items) mergedBody.append(s).append('\n');
-            assertTrue(mergedBody.toString().contains("底部导航图标"));
-            assertTrue(mergedBody.toString().contains("微动画"));
-            assertTrue(mergedBody.toString().contains("一言"));
+            for (String s : v24top.items) mergedBody.append(s).append('\n');
+            assertTrue(mergedBody.toString().contains("软件更新"));
+            assertTrue(mergedBody.toString().contains("高功率"));
+            assertTrue(mergedBody.toString().contains("协议 v6"));
 
             // 2.0 正式版日志保持发布原貌（仍为原 18 条，未被改动）
             Changelog.Entry v20 = findChangelogEntry("2.0");
@@ -4366,10 +4394,11 @@ public class HyperUiMotionTest {
             assertEquals(18, v20.items.length);
             for (String s : v20.items) assertFalse(s.contains("测试版"));
 
-            // 启动真实关于页，验证最顶部第一张日志卡片就是「2.3」
+            // 启动真实关于页，验证最顶部第一张日志卡片就是「2.4」，并且保留 2.3 与 2.0
             ActivityController<AboutActivity> aboutC = Robolectric.buildActivity(AboutActivity.class).setup();
             View aboutRoot = aboutC.get().getWindow().getDecorView();
-            assertNotNull("关于页必须渲染出 2.3 正式版日志胶囊标题", findByText(aboutRoot, "2.3"));
+            assertNotNull("关于页必须渲染出 2.4 正式版日志胶囊标题", findByText(aboutRoot, "2.4"));
+            assertNotNull("关于页必须同时保留 2.3 正式版日志", findByText(aboutRoot, "2.3"));
             assertNotNull("关于页必须同时保留 2.0 正式版日志", findByText(aboutRoot, "2.0"));
             aboutC.pause().stop().destroy();
         } finally {
@@ -4478,9 +4507,9 @@ public class HyperUiMotionTest {
                 assertNull(logF.get(v));
             }
 
-            // 5. 更新日志：正式版 2.3 后 Changelog.ALL 第一条为「2.3」，序号 18 的实质更新已合并，2.0 仍原样 18 条
+            // 5. 更新日志：正式版 2.4 后 Changelog.ALL 第一条为「2.4」，序号 18 的实质更新仍保留，2.0 仍原样 18 条
             Changelog.Entry e18 = Changelog.ALL[0];
-            assertEquals("2.3", e18.version);
+            assertEquals("2.4", e18.version);
             int idx18 = java.util.Arrays.asList(Changelog.ALL).indexOf(e18);
             int idx20b = java.util.Arrays.asList(Changelog.ALL).indexOf(findChangelogEntry("2.0"));
             assertTrue(idx18 == 0 && idx18 < idx20b);
@@ -5432,35 +5461,39 @@ private static void layoutMain(MainActivity act) {
     @Test
     public void testRelease23ChangelogTopEntryAndVersionAndPermissionGuard() throws Exception {
         assertNotNull(Changelog.ALL);
-        assertEquals("正式版 2.3 只保留 2.3 / 2.0 / 1.0.1 / 1.0 四条正式版日志", 4, Changelog.ALL.length);
-        assertEquals("2.3 正式版日志必须置顶在 Changelog.ALL 第一条", "2.3", Changelog.ALL[0].version);
-        assertEquals("2026-12-28", Changelog.ALL[0].date);
-        assertTrue(Changelog.ALL[0].items.length >= 18);
+        assertEquals("正式版 2.4 只保留 2.4 / 2.3 / 2.0 / 1.0.1 / 1.0 五条正式版日志", 5, Changelog.ALL.length);
+        assertEquals("2.4 正式版日志必须置顶在 Changelog.ALL 第一条", "2.4", Changelog.ALL[0].version);
+        assertEquals("2027-01-01", Changelog.ALL[0].date);
+        assertEquals("2.4 正式版应有 8 条更新", 8, Changelog.ALL[0].items.length);
         StringBuilder body = new StringBuilder();
         for (String it : Changelog.ALL[0].items) {
-            assertFalse("正式版 2.3 条目正文不得含测试版字样", it.contains("测试版"));
+            assertFalse("正式版 2.4 条目正文不得含测试版字样", it.contains("测试版"));
             body.append(it).append('\n');
         }
-        assertTrue(body.toString().contains("多选"));
-        assertTrue(body.toString().contains("返回"));
-        assertTrue(body.toString().contains("图片目录"));
-        assertTrue(body.toString().contains("保存到相册"));
-        assertTrue(body.toString().contains("powered by laowangbenzun"));
-        assertTrue(body.toString().contains("动效"));
-        assertTrue(body.toString().contains("语音"));
-        assertTrue(body.toString().contains("内嵌键盘"));
-        assertEquals("本轮无新增隐私实质条款变更，Consent.VERSION 保持 5 不变", 5, Consent.VERSION);
-        assertEquals("原 2.0 正式版顺延为第二条", "2.0", Changelog.ALL[1].version);
-        assertEquals("2.0 正式版条目数须保持原 18 条不变", 18, Changelog.ALL[1].items.length);
-        assertEquals("1.0.1 顺延为第三条", "1.0.1", Changelog.ALL[2].version);
-        assertEquals("1.0 排在最后一条", "1.0", Changelog.ALL[3].version);
+        assertTrue(body.toString().contains("软件更新"));
+        assertTrue(body.toString().contains("GitHub"));
+        assertTrue(body.toString().contains("每 24 小时"));
+        assertTrue(body.toString().contains("高功率"));
+        assertTrue(body.toString().contains("8192 / 16384"));
+        assertTrue(body.toString().contains("翻倍重试"));
+        assertTrue(body.toString().contains("感叹号"));
+        assertTrue(body.toString().contains("启动与输入说明"));
+        assertTrue(body.toString().contains("协议 v6"));
+        assertTrue(body.toString().contains("INTERNET 与 RECORD_AUDIO 两项"));
+        assertEquals("软件更新检查与协议 v6 已生效，Consent.VERSION 须为 6", 6, Consent.VERSION);
+        assertEquals("原 2.3 正式版顺延为第二条", "2.3", Changelog.ALL[1].version);
+        assertEquals("2.3 正式版条目数须保持 20 条不变", 20, Changelog.ALL[1].items.length);
+        assertEquals("原 2.0 正式版顺延为第三条", "2.0", Changelog.ALL[2].version);
+        assertEquals("2.0 正式版条目数须保持原 18 条不变", 18, Changelog.ALL[2].items.length);
+        assertEquals("1.0.1 顺延为第四条", "1.0.1", Changelog.ALL[3].version);
+        assertEquals("1.0 排在最后一条", "1.0", Changelog.ALL[4].version);
 
         java.io.File mf = new java.io.File("AndroidManifest.xml");
         if (!mf.isFile()) mf = new java.io.File("../AndroidManifest.xml");
         assertTrue(mf.isFile());
         String xml = new String(java.nio.file.Files.readAllBytes(mf.toPath()), java.nio.charset.StandardCharsets.UTF_8);
-        assertTrue("AndroidManifest versionName 须为正式版 2.3", xml.contains("android:versionName=\"2.3\""));
-        assertTrue("AndroidManifest versionCode 须为正式版 50", xml.contains("android:versionCode=\"50\""));
+        assertTrue("AndroidManifest versionName 须为正式版 2.4", xml.contains("android:versionName=\"2.4\""));
+        assertTrue("AndroidManifest versionCode 须为正式版 51", xml.contains("android:versionCode=\"51\""));
         int permTagCount = xml.split("<uses-permission", -1).length - 1;
         assertEquals("Manifest 只能声明用户批准的 INTERNET 与 RECORD_AUDIO 两项权限", 2, permTagCount);
         assertTrue(xml.contains("android:name=" + (char)34 + "android.permission.INTERNET" + (char)34));
@@ -5492,22 +5525,26 @@ private static void layoutMain(MainActivity act) {
     @Test
     public void testRelease23AdifProgramVersionAndAllInternalIterationsArchived() throws Exception {
         String header = Adif.formatHeader();
-        assertTrue("ADIF 头 PROGRAMVERSION 必须更新为 2.3", header.contains("<PROGRAMVERSION:3>2.3"));
+        assertTrue("ADIF 头 PROGRAMVERSION 必须更新为 2.4", header.contains("<PROGRAMVERSION:3>2.4"));
+        assertFalse("ADIF 头不得残留 2.3 PROGRAMVERSION", header.contains("<PROGRAMVERSION:3>2.3"));
         assertFalse("ADIF 头不得残留 2.0 PROGRAMVERSION", header.contains("<PROGRAMVERSION:3>2.0"));
 
         java.io.File archFile = new java.io.File("CHANGELOG-TEST.md");
         if (!archFile.isFile()) archFile = new java.io.File("../CHANGELOG-TEST.md");
         String arch = new String(java.nio.file.Files.readAllBytes(archFile.toPath()),
                 java.nio.charset.StandardCharsets.UTF_8);
-        // 序号 17..31（合并进 2.3 的 15 个日常迭代）的内部构建记录必须全部在归档文件中存在
-        for (int n = 17; n <= 31; n++) {
+        // 序号 17..34（合并进 2.3 与 2.4 的 18 个日常迭代）的内部构建记录必须全部在归档文件中存在
+        for (int n = 17; n <= 34; n++) {
             String tag = "序号 " + n + "）";
             assertTrue("归档文件必须完整保留序号 " + n + " 的构建记录", arch.contains(tag));
         }
-        // 合并进 2.3 的序号 17..31 对应的具体标题片段全部仍在归档中可查
+        // 合并进 2.4 的序号 32..34 与合并进 2.3 的序号 17..31 对应标题片段全部仍在归档中可查
         assertTrue(arch.contains("## 测试包 20261228-31"));
+        assertTrue(arch.contains("## 测试包 20261231-32"));
+        assertTrue(arch.contains("## 测试包 20270101-34"));
         assertTrue(arch.contains("powered by laowangbenzun"));
         assertTrue(arch.contains("2026-12-28 合并进 `[2.3]` 正式版") || arch.contains("合并进 `[2.3]` 正式版"));
+        assertTrue(arch.contains("2027-01-01 合并进 `[2.4]` 正式版") || arch.contains("合并进 `[2.4]` 正式版"));
     }
 
     @Test
@@ -7036,17 +7073,17 @@ private static void layoutMain(MainActivity act) {
         assertEquals("BG4DXC", rNone.call);
         assertEquals("none 档位不记录思维链", "", rNone.reasoningContent);
 
-        // 2. 低档思考（low）：reasoning_effort=low + max_tokens=2000 + 超时30s + 保存思维链
+        // 2. 低档思考（low）：reasoning_effort=low + max_tokens=8192 + 超时60s + 保存思维链
         CapTransport tLow = new CapTransport();
         VoiceQsoResult rLow = AiVoiceEngine.parseTextWithAi(tLow, "https://api.deepseek.com", "sk-test",
                 "deepseek-flash", "CQ BG4DXC 14.270 五九", hints, "low");
         org.json.JSONObject reqLow = new org.json.JSONObject(tLow.lastBody);
         assertEquals("enabled", reqLow.getJSONObject("thinking").getString("type"));
         assertEquals("low", reqLow.getString("reasoning_effort"));
-        assertEquals(2000, reqLow.getInt("max_tokens"));
+        assertEquals(8192, reqLow.getInt("max_tokens"));
         assertFalse("思考模式不应传 temperature", reqLow.has("temperature"));
         assertEquals("json_object", reqLow.getJSONObject("response_format").getString("type"));
-        assertEquals(30000, tLow.lastReadTimeout);
+        assertEquals(60000, tLow.lastReadTimeout);
         assertEquals("BG4DXC", rLow.call);
         assertEquals("AI", rLow.source);
         assertTrue(rLow.reasoningContent.contains("排除本台呼号"));
@@ -7062,8 +7099,8 @@ private static void layoutMain(MainActivity act) {
         org.json.JSONObject reqHigh = new org.json.JSONObject(tHigh.lastBody);
         assertEquals("enabled", reqHigh.getJSONObject("thinking").getString("type"));
         assertEquals("high", reqHigh.getString("reasoning_effort"));
-        assertEquals(4000, reqHigh.getInt("max_tokens"));
-        assertEquals(30000, tHigh.lastReadTimeout);
+        assertEquals(16384, reqHigh.getInt("max_tokens"));
+        assertEquals(60000, tHigh.lastReadTimeout);
         assertTrue(rHigh.reasoningContent.length() > 0);
 
         // 4. 非 DeepSeek 接口：绝不注入 thinking / reasoning_effort，保持 temperature 与 max_tokens

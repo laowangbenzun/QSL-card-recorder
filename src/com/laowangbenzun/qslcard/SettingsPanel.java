@@ -35,6 +35,7 @@ public class SettingsPanel extends LinearLayout {
     private boolean themeThumbPlaced;
     private TextView themeNowBadge, themeHint;
     private View safetyRow, safetyDivider;
+    private TextView updateValue;
 
     public SettingsPanel(Activity activity, Palette palette) {
         this(activity, palette, null);
@@ -193,7 +194,7 @@ public class SettingsPanel extends LinearLayout {
                     if (on && HitokotoManager.currentItem(a) == null) HitokotoManager.nextLocalFallback(a);
                     if (onDataChanged != null) onDataChanged.run();
                 }
-            }));
+            }, startupInfoIcon()));
 
             ioCard.addView(divider());
             final TextView kbModeValue = text(Defaults.useInlineCallsignKeyboard(a) ? "内嵌呼号键盘" : "系统输入法", 15, p.sub);
@@ -217,10 +218,6 @@ public class SettingsPanel extends LinearLayout {
                 }
             }));
 
-            TextView ioHint = text("「主页一言签名」默认开启：每次应用启动向公益接口一言（v1.hitokoto.cn）获取一次公开短句（诗词/哲学/文学，≤20 字）显示在主页副标题，不发送任何个人信息；同次运行切页、横滑、点按均不重复联网。点按副标题换本地寄语，长按查看出处与原文链接。关闭开关后恢复默认副标题且不再发起该请求。\n\n内嵌呼号键盘在呼号框聚焦时自动弹出（含 A–Z / 0–9 / 斜杠与一键 /P），不会蹦中文联想；键盘顶部可随时一键切回系统输入法，或在此统一关闭。", 13, p.sub);
-            ioHint.setPadding(dp(6), dp(12), dp(6), 0);
-            ioHint.setLineSpacing(dp(3), 1f);
-            addView(ioHint);
         }
 
         buildVoiceSettingsSection();
@@ -286,6 +283,8 @@ public class SettingsPanel extends LinearLayout {
         refreshSafetyRow();
         addView(dataCard, new LinearLayout.LayoutParams(-1, -2));
 
+        addUpdateSection();
+
         TextView sec2 = Ui.sectionHeader(a, p, "其他");
         sec2.setPadding(dp(4), dp(22), 0, dp(8));
         addView(sec2);
@@ -324,6 +323,72 @@ public class SettingsPanel extends LinearLayout {
                     }
                 }));
         addView(card2, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void addUpdateSection() {
+        TextView secUpdate = Ui.sectionHeader(a, p, "软件更新");
+        secUpdate.setPadding(dp(4), dp(22), 0, dp(8));
+        addView(secUpdate);
+
+        LinearLayout card = Ui.glassCard(a, p, 24, true);
+        updateValue = text(versionName(), 15, p.sub);
+        card.addView(row("检查软件更新", updateValue, new View.OnClickListener() {
+            public void onClick(View v) {
+                checkUpdatesManually();
+            }
+        }));
+        card.addView(divider());
+        card.addView(toggleRow("自动检查更新", Defaults.autoUpdateCheckEnabled(a), new OnBoolToggle() {
+            public void onToggle(boolean on) {
+                Defaults.setAutoUpdateCheckEnabled(a, on);
+                Toast.makeText(a, on ? "已开启自动检查更新" : "已关闭自动检查更新，仍可手动检查",
+                        Toast.LENGTH_SHORT).show();
+            }
+        }));
+        card.addView(divider());
+        TextView hint = text("默认开启，每天最多检查一次，仅查询 GitHub 公开的正式版信息，不携带呼号、通联日志或设备标识。关闭后仍可手动检查。", 12f, p.sub);
+        hint.setLineSpacing(dp(2), 1f);
+        hint.setPadding(dp(18), dp(10), dp(18), dp(12));
+        card.addView(hint);
+        addView(card, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void checkUpdatesManually() {
+        if (updateValue == null) return;
+        updateValue.setText("正在检查…");
+        UpdateManager.requestCheck(a, new UpdateManager.Callback() {
+            public void onResult(UpdateManager.Result result) {
+                if (a.isFinishing() || updateValue == null) return;
+                if (result.hasUpdate()) {
+                    updateValue.setText("发现新版本 " + result.release.version);
+                    UpdateUi.showUpdateAvailable(a, result.release);
+                    return;
+                }
+                switch (result.status) {
+                    case UP_TO_DATE:
+                        updateValue.setText("已是最新版本");
+                        Toast.makeText(a, "当前已是最新版本", Toast.LENGTH_SHORT).show();
+                        break;
+                    case ERROR:
+                        updateValue.setText("检查失败，点击重试");
+                        if (result.message.length() > 0) {
+                            Toast.makeText(a, result.message, Toast.LENGTH_SHORT).show();
+                        }
+                        break;
+                    case SKIPPED:
+                        updateValue.setText(versionName());
+                        Toast.makeText(a, "同意用户协议后才能检查更新", Toast.LENGTH_SHORT).show();
+                        break;
+                    case BUSY:
+                    default:
+                        updateValue.setText(versionName());
+                        if (result.message.length() > 0) {
+                            Toast.makeText(a, result.message, Toast.LENGTH_SHORT).show();
+                        }
+                        break;
+                }
+            }
+        });
     }
 
 
@@ -1277,14 +1342,55 @@ public class SettingsPanel extends LinearLayout {
     }
 
     private LinearLayout toggleRow(String label, boolean initial, final OnBoolToggle cb) {
+        return toggleRow(label, initial, cb, null);
+    }
+
+    private LinearLayout toggleRow(String label, boolean initial, final OnBoolToggle cb, View info) {
         LinearLayout r = new LinearLayout(a);
         r.setOrientation(HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(dp(18), dp(12), dp(14), dp(12));
         r.setMinimumHeight(dp(52));
         r.addView(text(label, 14.5f, p.text), new LinearLayout.LayoutParams(0, -2, 1f));
+        if (info != null) {
+            LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(28), dp(28));
+            ip.leftMargin = dp(6);
+            ip.rightMargin = dp(4);
+            r.addView(info, ip);
+        }
         r.addView(makeToggleSwitch(initial, cb), new LinearLayout.LayoutParams(dp(50), dp(30)));
         return r;
+    }
+
+    private TextView startupInfoIcon() {
+        TextView v = new TextView(a);
+        v.setText("!");
+        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        v.setTextColor(p.accent);
+        v.setTypeface(Typeface.DEFAULT_BOLD);
+        v.setGravity(Gravity.CENTER);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(p.accentSoft);
+        bg.setStroke(Math.max(1, dp(1.2f)), p.accent);
+        v.setBackground(bg);
+        v.setContentDescription("启动与输入说明");
+        v.setClickable(true);
+        v.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                showStartupInputHelp();
+            }
+        });
+        Motion.pressFeedback(v, 0.9f);
+        return v;
+    }
+
+    private void showStartupInputHelp() {
+        Ui.dialog(a)
+                .setTitle("启动与输入说明")
+                .setMessage("「主页一言签名」默认开启：每次应用启动向公益接口一言（v1.hitokoto.cn）获取一次公开短句（诗词/哲学/文学，≤20 字）显示在主页副标题，不发送任何个人信息；同次运行切页、横滑、点按均不重复联网。点按副标题换本地寄语，长按查看出处与原文链接。关闭开关后恢复默认副标题且不再发起该请求。\n\n内嵌呼号键盘在呼号框聚焦时自动弹出（含 A–Z / 0–9 / 斜杠与一键 /P），不会蹦中文联想；键盘顶部可随时一键切回系统输入法，或在此统一关闭。")
+                .setPositiveButton("知道了", null)
+                .show();
     }
 
     private View makeToggleSwitch(boolean initial, final OnBoolToggle cb) {
@@ -1385,7 +1491,7 @@ public class SettingsPanel extends LinearLayout {
         return r;
     }
 
-    /** 设置页顶部「2.0 新特性」玻璃横幅入口：随时重温大版本欢迎页。 */
+    /** 设置页顶部「2.4 新特性」玻璃横幅入口：随时重温大版本欢迎页。 */
     private View buildWelcomeBanner() {
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.HORIZONTAL);
@@ -1395,7 +1501,7 @@ public class SettingsPanel extends LinearLayout {
         card.setPadding(dp(16), dp(14), dp(14), dp(14));
         card.setClickable(true);
 
-        TextView badge = text("2.3", 15f, 0xFFFFFFFF);
+        TextView badge = text("2.4", 15f, 0xFFFFFFFF);
         badge.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         badge.setGravity(Gravity.CENTER);
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
@@ -1410,10 +1516,10 @@ public class SettingsPanel extends LinearLayout {
         clp.leftMargin = dp(14);
         card.addView(col, clp);
 
-        TextView t = text("探索 2.3 新特性", 15.5f, p.text);
+        TextView t = text("探索 2.4 新特性", 15.5f, p.text);
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         col.addView(t);
-        TextView s = text("重温大版本亮点与柔光玻璃焕新", 12f, p.sub);
+        TextView s = text("语音修复、软件更新与界面焕新", 12f, p.sub);
         s.setPadding(0, dp(4), 0, 0);
         col.addView(s);
 

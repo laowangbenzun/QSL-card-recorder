@@ -102,6 +102,8 @@ public class MainActivity extends BasePage {
     private TextView subTitle;
     private HitokotoClient.HitokotoItem shownHitokoto;
     private HitokotoManager.Listener hitokotoListener;
+    private boolean resumed;
+    private Runnable pendingUpdateCheck;
     private final java.util.HashSet<Long> selectedIds = new java.util.HashSet<Long>();
     private boolean selecting;
     private LinearLayout filterBar;
@@ -1856,6 +1858,8 @@ public class MainActivity extends BasePage {
 
     @Override
     protected void onDestroy() {
+        resumed = false;
+        pendingUpdateCheck = null;
         if (logPanel != null) logPanel.destroyVoice();
         CallsignKeyboardController.detachActivity(this);
         cancelSwipeCommitNow();
@@ -2101,6 +2105,11 @@ public class MainActivity extends BasePage {
 
     @Override
     protected void onPause() {
+        resumed = false;
+        if (pendingUpdateCheck != null) {
+            handler.removeCallbacks(pendingUpdateCheck);
+            pendingUpdateCheck = null;
+        }
         CallsignKeyboardController.hide(this);
         if (logPanel != null) logPanel.cancelVoiceForHostPause();
         super.onPause();
@@ -2110,6 +2119,8 @@ public class MainActivity extends BasePage {
     protected void onResume() {
         requestDockBlur(true);
         super.onResume();
+        resumed = true;
+        scheduleUpdateCheck();
         if (panel != null) panel.refreshVoiceHistoryRowCount();
         // 从详情/编辑/外部返回时列表数据可能已变化，先清空预取快照缓存，杜绝切 Tab 瞬间闪出旧卡片
         pageCache.clear();
@@ -2127,6 +2138,27 @@ public class MainActivity extends BasePage {
         if (db == null || (page != 0 && page != 1)) return;
         saveScroll();
         reload(memFirst[currentType], memTop[currentType]);
+    }
+
+    /** 启动/回到前台后延迟约 1.2 秒检查更新；是否真正联网由 UpdateManager 按同意、开关与 24h 节流决定。 */
+    private void scheduleUpdateCheck() {
+        if (!Consent.hasAgreed(this)) return;
+        if (pendingUpdateCheck != null) handler.removeCallbacks(pendingUpdateCheck);
+        pendingUpdateCheck = new Runnable() {
+            public void run() {
+                pendingUpdateCheck = null;
+                if (!resumed || isFinishing()) return;
+                UpdateManager.requestAutoCheckIfDue(MainActivity.this, new UpdateManager.Callback() {
+                    public void onResult(UpdateManager.Result result) {
+                        if (!resumed || isFinishing() || !result.hasUpdate()) return;
+                        if (!Consent.hasAgreed(MainActivity.this)) return;
+                        if (!Defaults.autoUpdateCheckEnabled(MainActivity.this)) return;
+                        UpdateUi.showUpdateAvailable(MainActivity.this, result.release);
+                    }
+                });
+            }
+        };
+        handler.postDelayed(pendingUpdateCheck, 1200L);
     }
 
     private View buildEmpty() {
